@@ -4,9 +4,13 @@
    sharing links, read from the local kdeconnectd over D-Bus.
 2. Phone bridge: a small listener on your home network that accepts status
    updates the phone sends (from the Nova AI app, Tasker, MacroDroid,
-   HTTP Shortcuts…). It is off until you turn it on, takes only POST
-   /phone/push with the bridge key, answers private (LAN) addresses only, and
-   can't change anything on the Pi: what it receives is only displayed.
+   HTTP Shortcuts…). It is off until you turn it on, needs the bridge key,
+   and answers private (LAN) addresses only:
+     POST /phone/push     the phone's status, shown on the Pi
+     POST /phone/status   the Pi's dashboard for the phone (read only)
+     POST /phone/control  RAM boost, safe clean-ups, AI mode and JARVIS chat;
+                          refused unless "Allow phone control" is on, and
+                          JARVIS still asks before risky actions (phonectl.py)
 """
 
 import hmac
@@ -393,10 +397,14 @@ class _Handler(BaseHTTPRequestHandler):
         addr = self._gate()
         if addr is None:
             return
-        if self.path.split("?")[0] != "/phone/push":
+        route = self.path.split("?")[0]
+        if route not in ("/phone/push", "/phone/status", "/phone/control"):
             self._reply(404, {"ok": False})
             return
         if not self._key_ok(addr):
+            return
+        if route != "/phone/push":
+            self._phone_api(route)
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -412,6 +420,34 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(400, {"ok": False, "error": str(exc)[:120]})
             return
         self._reply(200, {"ok": True, "pi": pi_status()})
+
+
+    def _phone_api(self, route):
+        from . import phonectl
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_BODY:
+            self._reply(413, {"ok": False, "error": "body size"})
+            return
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8") or "{}") if length else {}
+            if not isinstance(data, dict):
+                raise ValueError("body must be an object")
+        except (ValueError, UnicodeDecodeError) as exc:
+            self._reply(400, {"ok": False, "error": str(exc)[:120]})
+            return
+        device = _text(data.get("device"), 40) or "Phone"
+        try:
+            if route == "/phone/status":
+                self._reply(200, {"ok": True, "pi": pi_status(), "dashboard": phonectl.dashboard()})
+            else:
+                self._reply(200, {"ok": True, "result": phonectl.control(device, data)})
+        except phonectl.Denied as exc:
+            self._reply(403, {"ok": False, "error": str(exc)})
+        except Exception as exc:  # noqa: BLE001 - one bad request must not stop the bridge
+            self._reply(500, {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:160]}"})
 
 
 def pi_status():

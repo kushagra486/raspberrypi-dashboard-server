@@ -2,8 +2,10 @@
 
 JARVIS tries them in the order of settings ai.chain and moves on when one is
 rate-limited, down or missing a key. Keys live in ~/.config/pideck/env
-(mode 0600) as GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY and
-MISTRAL_API_KEY; the launcher's Customize > AI section writes them there.
+(mode 0600) as GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY,
+MISTRAL_API_KEY, NVIDIA_API_KEY and CLOUDFLARE_API_TOKEN (with
+CLOUDFLARE_ACCOUNT_ID); the launcher's Customize > AI section writes them
+there. router.py decides which provider gets each question.
 
 Model names on free tiers change every few months, so unless settings pick
 one (ai.provider_models), each provider's model list is read once and the
@@ -64,6 +66,25 @@ PROVIDERS = {
         "tools": "core",
         "note": "Free Experiment plan: limited requests per minute.",
     },
+    "nvidia": {
+        "name": "NVIDIA NIM",
+        "base": "https://integrate.api.nvidia.com/v1",
+        "key": "NVIDIA_API_KEY",
+        "signup": "https://build.nvidia.com/settings/api-keys",
+        "model": "meta/llama-3.3-70b-instruct",
+        "tools": "core",
+        "note": "Free developer access, about 40 requests a minute; for personal and test use.",
+    },
+    "cloudflare": {
+        "name": "Cloudflare Workers AI",
+        "base": "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1",
+        "key": "CLOUDFLARE_API_TOKEN",
+        "account": "CLOUDFLARE_ACCOUNT_ID",
+        "signup": "https://dash.cloudflare.com/profile/api-tokens",
+        "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "tools": "core",
+        "note": "Daily free allowance. Enter it as ACCOUNT_ID:API_TOKEN (token with Workers AI read access).",
+    },
 }
 
 _models = {}          # provider id -> model name found in its list
@@ -85,7 +106,15 @@ class ProviderError(Exception):
 # -- keys -----------------------------------------------------------------
 
 def has_key(provider):
-    return bool(os.environ.get(PROVIDERS[provider]["key"]))
+    p = PROVIDERS[provider]
+    return bool(os.environ.get(p["key"])) and (not p.get("account") or bool(os.environ.get(p["account"])))
+
+
+def _base(provider):
+    p = PROVIDERS[provider]
+    if p.get("account"):
+        return p["base"].replace("{account}", os.environ.get(p["account"], ""))
+    return p["base"]
 
 
 def cooling_down(provider):
@@ -97,18 +126,29 @@ def save_key(provider, key):
     """Store (or with key=None remove) a provider's key in the 0600 env file."""
     if provider not in PROVIDERS:
         raise ValueError("Unknown provider.")
-    var = PROVIDERS[provider]["key"]
+    p = PROVIDERS[provider]
+    values = {p["key"]: None}
+    if p.get("account"):
+        values[p["account"]] = None
     if key is not None:
         key = str(key).strip()
-        if not KEY_RE.match(key):
+        if p.get("account"):
+            account, _, token = key.partition(":")
+            if not re.fullmatch(r"[0-9a-f]{32}", account) or not KEY_RE.match(token):
+                raise ValueError("Enter it as ACCOUNT_ID:API_TOKEN (the account ID is 32 hex characters).")
+            values = {p["account"]: account, p["key"]: token}
+        elif not KEY_RE.match(key):
             raise ValueError("That doesn't look like an API key.")
+        else:
+            values[p["key"]] = key
     try:
         lines = ENV_FILE.read_text().splitlines()
     except OSError:
         lines = []
-    lines = [ln for ln in lines if ln.split("=", 1)[0].removeprefix("export ").strip() != var]
-    if key is not None:
-        lines.append(f"{var}={key}")
+    lines = [ln for ln in lines if ln.split("=", 1)[0].removeprefix("export ").strip() not in values]
+    for var, value in values.items():
+        if value is not None:
+            lines.append(f"{var}={value}")
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     tmp = ENV_FILE.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -116,10 +156,11 @@ def save_key(provider, key):
         f.write("\n".join(lines) + ("\n" if lines else ""))
     os.replace(tmp, ENV_FILE)
     os.chmod(ENV_FILE, 0o600)
-    if key is None:
-        os.environ.pop(var, None)
-    else:
-        os.environ[var] = key
+    for var, value in values.items():
+        if value is None:
+            os.environ.pop(var, None)
+        else:
+            os.environ[var] = value
     with _lock:
         _models.pop(provider, None)
         _cooldown.pop(provider, None)
@@ -136,7 +177,7 @@ def _request(provider, path, body=None, timeout=60):
     if provider == "openrouter":
         headers["X-Title"] = "JARVIS on Raspberry Pi"
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(p["base"] + path, data=data, headers=headers)
+    req = urllib.request.Request(_base(provider) + path, data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.load(resp)

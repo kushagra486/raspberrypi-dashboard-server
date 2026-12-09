@@ -33,7 +33,8 @@ DEFAULTS = {
         "roles": {"quick": "qwen2.5:0.5b", "code": "qwen2.5:1.5b", "files": "qwen2.5:1.5b"},
         "instant_commands": True,   # run plain commands ("open firefox", "pause", "timer 5 min") without a model
         # Tried in order; free providers need a key in ~/.config/pideck/env (Customize > AI).
-        "chain": ["gemini", "groq", "openrouter", "mistral", "claude", "local"],
+        "chain": ["gemini", "groq", "nvidia", "openrouter", "mistral", "cloudflare", "claude", "local"],
+        "routing": "task",          # task (pick the provider per question) | chain (always in chain order)
         "provider_models": {},      # e.g. {"groq": "llama-3.3-70b-versatile"}; empty = pick automatically
     },
     "alerts": {
@@ -65,6 +66,7 @@ DEFAULTS = {
     },
     "phone": {
         "bridge": False,            # accept status updates from your phone on the home network
+        "control": False,           # let the paired phone run RAM boost, clean-ups, AI mode and JARVIS chat
         "port": 8766,
     },
     "gpio_devices": [

@@ -35,6 +35,7 @@
    "command": ["{browser}", "--start-fullscreen", "--app=https://www.twitch.tv"], "needs": "{browser}"},
 
   {"id": "agent", "name": "AI Agent", "icon": "✨", "mode": "ai", "builtin": "agent"},
+  {"id": "airouter", "name": "AI Router", "icon": "🧭", "mode": "ai", "builtin": "airouter"},
   {"id": "claudedesktop", "name": "Claude", "icon": "🧠", "mode": "work", "desktop": "com.anthropic.Claude",
    "note": "The Claude desktop app"},
   {"id": "piconsole", "name": "Pi Console", "icon": "🖥️", "mode": "work",

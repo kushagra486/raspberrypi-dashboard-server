@@ -309,6 +309,7 @@ async function openApp(app) {
   if (app.builtin === "phone") return openPanel("phone");
   if (app.builtin === "allapps") return openPanel("allapps");
   if (app.builtin === "power") return openPanel("power");
+  if (app.builtin === "airouter") return openPanel("airouter");
   if (!app.installed) {
     if (!app.package) return toast(app.note || `${app.name} isn't installed.`);
     if (!confirm(`${app.name} isn't installed. Install the "${app.package}" package now? This can take a few minutes.`)) return;
@@ -334,6 +335,7 @@ function openPanel(name) {
   if (name === "phone") loadPhone();
   if (name === "allapps") loadAllApps();
   if (name === "github") loadGitHub();
+  if (name === "airouter") loadRouter();
   panel.querySelector("input, select, button:not(.close)")?.focus();
 }
 
@@ -366,6 +368,9 @@ function showResult(r, thinking) {
     if (ev.type === "tool") addMsg("tool", `${ev.name}: ${ev.text.split("\n")[0].slice(0, 120)}`);
     else addMsg(ev.type, ev.text);
     if (ev.type === "assistant") said.push(ev.text);
+  }
+  if (r.model && r.backend && r.backend !== "instant" && said.length) {
+    addMsg("route", `via ${r.backend} · ${r.model}${r.task ? " · " + r.task : ""}`);
   }
   const pending = r.pending || [];
   renderApprovals(pending);
@@ -717,6 +722,7 @@ function connectEvents() {
     else if (ev.type === "reminders") refreshTicker();
     else if (ev.type === "alert") { toast(ev.text); addMsg("notice", `⚠ ${ev.text}`); }
     else if (ev.type === "briefing") addMsg("assistant", ev.text);
+    else if (ev.type === "route") showRoute(ev.route);
     else if (ev.type === "housekeeping") { if (!document.getElementById("panel-storage").hidden) loadHousekeeping(); }
     else if (ev.type === "phone") { refreshPhoneChip(); if (!document.getElementById("panel-phone").hidden) loadPhone(); }
     else if (ev.type === "voice_error") { toast(ev.text); if (document.getElementById("core").classList.contains("listening")) setCore("idle"); }
@@ -1068,6 +1074,7 @@ async function loadPhone() {
 
 function showBridge(b) {
   document.getElementById("ph-bridge").checked = b.running;
+  document.getElementById("ph-control").checked = !!state.settings?.phone?.control;
   document.getElementById("ph-bridge-info").hidden = !b.running;
   document.getElementById("ph-urls").replaceChildren(...(b.urls.length ? b.urls.map((u) => el("div", {}, u))
     : [el("div", {}, `Port ${b.port} (no network address found)`)]));
@@ -1079,6 +1086,12 @@ document.getElementById("ph-bridge").addEventListener("change", async (e) => {
   const r = await api("/api/phone/bridge", { method: "POST", body: { enabled: e.target.checked } });
   if (!r.httpOk) toast(r.message);
   showBridge(r);
+});
+
+document.getElementById("ph-control").addEventListener("change", async (e) => {
+  const r = await api("/api/settings", { method: "POST", body: { phone: { control: e.target.checked } } });
+  if (r.httpOk) state.settings = r;
+  toast(e.target.checked ? "Phone control on" : "Phone control off");
 });
 
 document.getElementById("ph-show-key").addEventListener("click", async () => {
@@ -1393,3 +1406,46 @@ async function loadHousekeeping() {
     el("p", { class: "meta" }, `Checked ${when}.`),
     el("div", { class: "chips" }, run, ask));
 }
+
+
+// -- AI router ---------------------------------------------------------------
+
+function describeRoute(rt) {
+  const took = rt.ms != null ? ` · ${(rt.ms / 1000).toFixed(1)} s` : "";
+  const skipped = (rt.skipped || []).map((k) => `${k.backend} skipped (${k.reason})`).join("; ");
+  return { head: `${rt.task_label} → ${rt.backend} · ${rt.model || ""}`, tail: `${rt.status}${took}${skipped ? " · " + skipped : ""}` };
+}
+
+function showRoute(rt) {
+  const now = document.getElementById("router-now");
+  if (!now) return;
+  if (rt.status === "answering") now.textContent = `Answering now: ${rt.backend} · ${rt.model || ""} (${rt.task_label})`;
+  else if (now.textContent.startsWith("Answering now")) now.textContent = "Idle";
+  if (!document.getElementById("panel-airouter").hidden) loadRouter();
+}
+
+async function loadRouter() {
+  const r = await api("/api/ai/routes");
+  if (!r.httpOk) return;
+  document.querySelectorAll("[data-routing]").forEach((b) => b.classList.toggle("active", b.dataset.routing === r.routing));
+  const answering = r.current;
+  document.getElementById("router-now").textContent = answering
+    ? `Answering now: ${answering.backend} · ${answering.model || ""} (${answering.task_label})`
+    : r.mode === "local" ? "Local model only (Customize → AI)" : "Idle";
+  document.getElementById("router-models").replaceChildren(...r.models.map((m) => el("li", {
+    class: ["router-model", m.ready ? "ready" : "off", m.resting ? "resting" : "", answering?.backend === m.id ? "live" : ""].join(" "),
+  }, el("strong", {}, m.name), el("span", {}, ` ${m.model || ""}`),
+     el("small", {}, m.ready ? (m.resting ? " · resting after a limit" : " · ready") : " · no key"),
+     m.best_for.length ? el("small", {}, ` · best for ${m.best_for.join(", ")}`) : "")));
+  const routes = r.routes.map((rt) => {
+    const d = describeRoute(rt);
+    return el("li", { class: `router-route ${rt.status === "answering" ? "live" : ""}` },
+      el("q", {}, rt.question), el("div", {}, d.head), el("small", {}, d.tail));
+  });
+  document.getElementById("router-routes").replaceChildren(...(routes.length ? routes : [el("li", { class: "hint" }, "No questions yet.")]));
+}
+
+document.querySelectorAll("[data-routing]").forEach((b) => b.addEventListener("click", async () => {
+  await api("/api/settings", { method: "POST", body: { ai: { routing: b.dataset.routing } } });
+  loadRouter();
+}));

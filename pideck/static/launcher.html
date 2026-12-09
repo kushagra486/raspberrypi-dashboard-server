@@ -238,6 +238,24 @@
     </div>
   </aside>
 
+  <aside id="panel-airouter" class="panel storage-panel" aria-label="AI Router" hidden>
+    <header class="panel-head">
+      <h2>AI Router</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+    <p class="hint">Each question goes to the free model best at that kind of task. If it is busy or out of quota, the next one answers.</p>
+    <div class="router-mode">
+      <span>Routing:</span>
+      <button data-routing="task">By task</button>
+      <button data-routing="chain">Fixed order</button>
+    </div>
+    <p id="router-now" class="router-now">Idle</p>
+    <h3>Models</h3>
+    <ul id="router-models" class="router-models"></ul>
+    <h3>Recent questions</h3>
+    <ul id="router-routes" class="router-routes"></ul>
+  </aside>
+
   <aside id="panel-github" class="panel storage-panel" aria-label="GitHub" hidden>
     <header class="panel-head">
       <h2>GitHub</h2>
@@ -265,8 +283,9 @@
     <section class="st-section">
       <h3>Phone bridge</h3>
       <p class="hint">Lets NØVA (or Tasker, MacroDroid, HTTP Shortcuts) on your phone send its status to this Pi over your home network.
-        Only devices on your home network with the key can send, and they can only send status: nothing on the Pi can be changed this way.</p>
+        Only devices on your home network with the key can connect. They see the Pi's status; they can change things only if you allow phone control below.</p>
       <label class="check"><input type="checkbox" id="ph-bridge"> Accept updates from my phone</label>
+      <label class="check"><input type="checkbox" id="ph-control"> Allow phone control (RAM boost, safe clean-ups, AI mode, talking to JARVIS; JARVIS still asks before risky actions)</label>
       <div id="ph-bridge-info" hidden>
         <p class="hint">In NØVA: <b>Settings → PiDeck</b>. Enter this address and key:</p>
         <div id="ph-urls" class="mono"></div>

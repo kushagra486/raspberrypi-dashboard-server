@@ -149,8 +149,18 @@ resets, then JARVIS goes back to it.
 | 2 | Groq | console.groq.com/keys | Very fast; small per-minute limits, so it gets the core tool set |
 | 3 | OpenRouter | openrouter.ai/keys | Uses the `openrouter/free` router, never a paid model |
 | 4 | Mistral | console.mistral.ai/api-keys | Free "Experiment" plan |
-| 5 | Claude | — | Used if an Anthropic key or Claude login is present |
-| 6 | Local (Ollama) | — | Always last; works offline |
+| 5 | NVIDIA NIM | build.nvidia.com/settings/api-keys | Free developer access (about 40 requests a minute) |
+| 6 | Cloudflare Workers AI | dash.cloudflare.com/profile/api-tokens | Daily free allowance; enter `ACCOUNT_ID:API_TOKEN` |
+| 7 | Claude | — | Used if an Anthropic key or Claude login is present |
+| 8 | Local (Ollama) | — | Always last; works offline |
+
+**AI Router.** With routing "By task" (the default), JARVIS sorts each
+question before sending it: quick questions go to Groq first, code to NVIDIA
+NIM, long reasoning to OpenRouter's free models, writing to Gemini, and
+questions about the Pi to the provider with the full tool set. The **AI
+Router** app (🧭, AI mode) lists the models, which question went to which
+model, what was skipped and why, and lights up the one answering right now.
+"Fixed order" uses the table above for every question.
 
 Add keys in **Customize → AI** on the Pi's own screen: paste the key, then
 **Test**. Keys are saved to `~/.config/pideck/env` (mode 600), never in the
@@ -161,6 +171,22 @@ The local model is kept small and capped: on 4 GB Pis Ollama gets two cores,
 at most 1.8 GB of memory, low CPU and disk priority, and unloads after a
 minute idle. Besides being the fallback, it does the nightly housekeeping
 below, so data about your Pi stays on the Pi.
+
+### Phone control
+
+The phone bridge (PiDeck → Phone) also gives a paired phone the Pi's live
+dashboard: CPU, memory, temperature, disk, alerts, failed services, the
+housekeeping summary and the AI Router's recent routes. With **Allow phone
+control** switched on (it is off by default), the NØVA app can also:
+
+- **RAM boost**: unload the local AI model and list the apps using the most memory
+- **Clean storage**: caches and the Trash only (anything else must be cleaned on the Pi)
+- **AI mode**: auto, cloud or local, and routing by task or fixed order
+- **Talk to JARVIS** from the phone's microphone; actions that need approval
+  show the same Authorize / Deny card on the phone
+
+Each control action shows a notice on the Pi's screen. Only phones on your
+home network with the bridge key can connect.
 
 ### Smart features
 

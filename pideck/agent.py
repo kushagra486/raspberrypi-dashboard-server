@@ -19,7 +19,7 @@ from pathlib import Path
 
 import anthropic
 
-from . import memory, providers, quick, tools
+from . import memory, providers, quick, router, tools
 from .config import load_settings
 
 MAX_STEPS = 15
@@ -48,7 +48,7 @@ def system_prompt():
     address = f" The user's name is {user}." if user else ""
     return SYSTEM_PROMPT.format(name=name, address=address) + memory.prompt_section()
 
-DEFAULT_CHAIN = ["gemini", "groq", "openrouter", "mistral", "claude", "local"]
+DEFAULT_CHAIN = ["gemini", "groq", "nvidia", "openrouter", "mistral", "cloudflare", "claude", "local"]
 LABELS = {"claude": "Claude", "local": "the local model"}
 
 
@@ -193,6 +193,8 @@ class Session:
         self.order = []           # tool call ids of the paused step, in order
         self.events = []          # what happened during the current request, for the UI
         self.tried = set()        # backends that failed during the current turn
+        self.task, self.why = "general", ""
+        self.route_id = None
 
     # -- backend choice -------------------------------------------------
     def _candidates(self):
@@ -203,8 +205,15 @@ class Session:
             return ["local"]
         if mode == "cloud":
             return ["claude", "local"]
+        chain = list(settings.get("chain") or DEFAULT_CHAIN)
+        # Providers added after the chain was saved join just before Claude and local.
+        missing = [p for p in providers.PROVIDERS if p not in chain]
+        tail = next((i for i, c in enumerate(chain) if c not in providers.PROVIDERS), len(chain))
+        chain[tail:tail] = missing
+        if settings.get("routing", "task") == "task":
+            chain = router.order(chain, self.task)
         out = []
-        for name in settings.get("chain") or DEFAULT_CHAIN:
+        for name in chain:
             if name in providers.PROVIDERS:
                 if providers.has_key(name) and not providers.cooling_down(name):
                     out.append(name)
@@ -239,6 +248,8 @@ class Session:
             if failed:
                 self.events.append({"type": "notice",
                                     "text": f"{label(failed)}: {reason}. Switching to {label(name)}."})
+                if self.route_id:
+                    router.switched(self.route_id, failed, reason, name, getattr(backend, "model", ""))
             self.backend = backend
             return True
         return False
@@ -259,14 +270,18 @@ class Session:
                 return {**self._result(), "backend": "instant"}
             self.tried = set()
             self.transcript.append(("user", text))
+            self.task, self.why = router.classify(text)
             ranked = self._candidates()
             current = self.backend.name if self.backend else None
             if current not in ranked or ranked.index(current) > 0:
-                # Unavailable now, or a better one is back (a rate limit has passed): start from the top.
+                # Unavailable now, a better one is back (a rate limit has passed),
+                # or another model suits this question better: start from the top.
                 if not self._switch():
                     return self._result("No AI is available. Add a free key in Customize > AI, or install Ollama.")
             else:
                 self.backend.add_user_text(text)
+            self.route_id = router.start(text, self.task, self.why, self.backend.name,
+                                         getattr(self.backend, "model", ""))
             return self._run()
 
     def resolve(self, decisions):
@@ -283,6 +298,8 @@ class Session:
                     out, err = "The user declined this action.", False
                     self.events.append({"type": "tool", "name": item["name"], "text": "declined"})
                 results[item["id"]] = (out, err)
+            if self.route_id:
+                router.waiting(self.route_id, False)
             self.backend.add_tool_results([(cid, *results[cid]) for cid in self.order])
             self.pending, self.ready_results, self.order = [], [], []
             return self._run()
@@ -338,12 +355,20 @@ class Session:
         return self._result("Stopped after too many steps. Ask again to continue.")
 
     def _result(self, notice=None):
+        if self.route_id:
+            if self.pending:
+                router.waiting(self.route_id)
+            else:
+                router.finish(self.route_id, "failed" if notice and not any(
+                    e["type"] == "assistant" for e in self.events) else "answered")
         events = list(self.events)
         if notice:
             events.append({"type": "notice", "text": notice})
         return {
             "session": self.id,
             "backend": self.backend.name if self.backend else None,
+            "model": getattr(self.backend, "model", None) if self.backend else None,
+            "task": self.task,
             "events": events,
             "pending": [{k: p[k] for k in ("id", "name", "summary", "reason")} for p in self.pending],
         }

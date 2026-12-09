@@ -196,3 +196,95 @@ def test_classic_desktop_steps_launcher_aside(tmp_path, monkeypatch):
     assert ok and (tmp_path / "classic").exists()
     assert ["pcmanfm-pi"] in spawned and ["wf-panel-pi"] not in spawned
     assert spawned[-1][0] == "sh" and "pkill" in spawned[-1][2]
+
+
+# -- phone status and control (phonectl) ------------------------------------------
+
+def test_phone_status_and_control(monkeypatch):
+    from pideck import agent, phonectl, storage
+    monkeypatch.setattr(phone, "_allowed_client", lambda addr: True)
+    monkeypatch.setattr(phonectl.monitor, "throttled", lambda: 0x50000)
+    monkeypatch.setattr(phonectl.housekeeper, "report", lambda: None)
+    shown = []
+    monkeypatch.setattr(phonectl.events, "publish", lambda ev: shown.append(ev))
+    port = phone.bridge.start(port=0, host="127.0.0.1")["port"]
+    key = phone.bridge_key()
+
+    assert _send(port, "/phone/status", {}, key=None)[0] == 401
+    code, reply = _send(port, "/phone/status", {"device": "ZenFone"}, key=key)
+    dash = reply["dashboard"]
+    assert code == 200 and dash["control"] is False and dash["throttled_now"] is False
+    assert "percent" in dash["memory"] and "routes" in dash["ai"]
+
+    # Control is refused until it is switched on in PiDeck.
+    code, reply = _send(port, "/phone/control", {"action": "ram_boost"}, key=key)
+    assert code == 403 and "Phone control is off" in reply["error"]
+    config.save_settings({"phone": {"control": True}})
+    assert _send(port, "/phone/control", {"action": "format_disk"}, key=key)[0] == 403
+
+    code, reply = _send(port, "/phone/control", {"action": "ai_mode", "mode": "local", "routing": "chain"}, key=key)
+    assert code == 200 and reply["result"] == {"mode": "local", "routing": "chain"}
+    assert config.load_settings()["ai"]["backend"] == "local"
+    assert any("AI mode local" in ev.get("text", "") for ev in shown)   # the Pi's screen is told
+
+    # Only cache and trash clean-ups can be run from the phone.
+    safe = storage._finding("cache", "Cache: pip", "", 5 * 1024 ** 2, ["/x"], "empty_dir")
+    risky = storage._finding("build", "Build output", "", 9 * 1024 ** 2, ["/y"], "delete")
+    monkeypatch.setattr(storage, "findings", lambda: [safe, risky])
+    code, reply = _send(port, "/phone/control", {"action": "clean_preview"}, key=key)
+    assert [i["title"] for i in reply["result"]["items"]] == ["Cache: pip"]
+    cleaned = []
+    monkeypatch.setattr(storage, "clean", lambda ids: (cleaned.extend(ids) or 0, [], []))
+    code, reply = _send(port, "/phone/control", {"action": "clean", "ids": [safe["id"], risky["id"]]}, key=key)
+    assert cleaned == [safe["id"]] and "only be cleaned on the Pi" in reply["result"]["errors"][0]
+
+    # Talking to JARVIS: approvals come back to the phone, and the phone answers them.
+    asked = []
+
+    class FakeSession:
+        id = "s1"
+
+        def send(self, text):
+            asked.append(text)
+            return {"events": [], "pending": [{"id": "c1", "name": "power", "summary": "Restart", "reason": ""}]}
+
+        def resolve(self, decisions):
+            return {"events": [{"type": "tool", "text": "declined" if not decisions["c1"] else "ok"}], "pending": []}
+    monkeypatch.setattr(agent, "get_session", lambda sid=None: FakeSession())
+    code, reply = _send(port, "/phone/control", {"action": "ask", "text": "restart the pi", "device": "ZenFone"}, key=key)
+    assert code == 200 and reply["result"]["pending"][0]["name"] == "power" and asked == ["restart the pi"]
+    code, reply = _send(port, "/phone/control", {"action": "approve", "decisions": {"c1": False}}, key=key)
+    assert reply["result"]["events"][0]["text"] == "declined"
+
+
+def test_ram_boost_unloads_local_model(monkeypatch):
+    from pideck import phonectl
+    calls = []
+
+    class Resp:
+        def __init__(self, body=b"{}"):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def read(self, *a):
+            return self.body
+
+        def close(self):
+            pass
+
+    def fake_open(req, timeout=0):
+        url = req if isinstance(req, str) else req.full_url
+        calls.append(url)
+        if url.endswith("/api/ps"):
+            return Resp(b'{"models": [{"name": "qwen2.5:1.5b"}]}')
+        return Resp()
+    monkeypatch.setattr(phonectl.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(phonectl.time, "sleep", lambda s: None)
+    out = phonectl.ram_boost()
+    assert out["unloaded"] == ["qwen2.5:1.5b"] and calls[-1].endswith("/api/generate")
+    assert out["top"] and "mb" in out["top"][0]

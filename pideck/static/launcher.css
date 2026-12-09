@@ -425,3 +425,14 @@ code { font-family: var(--mono); color: var(--accent); }
 .memory-list { margin: 4px 0; padding-left: 18px; }
 .memory-list button { padding: 0 6px; }
 .house-summary { white-space: pre-wrap; font: inherit; margin: 6px 0; }
+
+.msg.route { font-size: 12px; opacity: 0.6; padding-top: 0; }
+.router-mode { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.router-mode button.active { background: var(--accent); color: var(--bg, #000); }
+.router-now { font-weight: 600; color: var(--accent); }
+.router-models, .router-routes { list-style: none; padding: 0; display: grid; gap: 6px; }
+.router-model, .router-route { border: 1px solid var(--accent-dim); padding: 6px 10px; }
+.router-model.off { opacity: 0.5; }
+.router-model.resting { border-style: dashed; }
+.router-model.live, .router-route.live { border-color: var(--accent); box-shadow: 0 0 10px var(--accent-dim); }
+.router-route q { display: block; opacity: 0.85; margin-bottom: 2px; }

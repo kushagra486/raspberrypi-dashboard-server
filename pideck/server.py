@@ -23,7 +23,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
 from . import (agent, appindex, apps, briefing, control, desktop, events, github, housekeeper, memory, models,
-               monitor, phone, providers, reminders, speech, storage, syssettings, tools, voice)
+               monitor, phone, providers, reminders, router, speech, storage, syssettings, tools, voice)
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -194,7 +194,9 @@ def _clean_settings(data):
         if isinstance(pm, dict):
             clean["provider_models"] = {k: v for k, v in pm.items()
                                         if k in providers.PROVIDERS and isinstance(v, str)
-                                        and re.match(r"^[\w.:/-]{0,80}$", v) and v}
+                                        and re.match(r"^@?[\w.:/-]{0,80}$", v) and v}
+        if ai.get("routing") in ("task", "chain"):
+            clean["routing"] = ai["routing"]
         out["ai"] = clean
     for section, keys in (("alerts", ("enabled", "speak")), ("housekeeping", ("enabled",)),
                           ("briefing", ("enabled",))):
@@ -237,6 +239,8 @@ def _clean_settings(data):
         clean = {}
         if isinstance(ph.get("bridge"), bool):
             clean["bridge"] = ph["bridge"]
+        if isinstance(ph.get("control"), bool):
+            clean["control"] = ph["control"]
         if isinstance(ph.get("port"), int) and 1024 < ph["port"] < 65536 and ph["port"] != PORT:
             clean["port"] = ph["port"]
         out["phone"] = clean
@@ -582,6 +586,27 @@ def ai_test():
     except providers.ProviderError as exc:
         return jsonify({"ok": False, "message": str(exc)})
     return jsonify({"ok": True, "message": f"Working: {model}."})
+
+
+@app.route("/api/ai/routes")
+def ai_routes():
+    """The AI router: models in use, which question went where, who is answering now."""
+    ai = load_settings()["ai"]
+    models_list = []
+    for pid, p in providers.PROVIDERS.items():
+        models_list.append({
+            "id": pid, "name": p["name"], "model": (ai.get("provider_models") or {}).get(pid)
+            or p.get("model") or providers._models.get(pid) or "picked automatically",
+            "ready": providers.has_key(pid), "resting": providers.cooling_down(pid),
+            "best_for": [router.TASKS[t] for t, order in router.PREFER.items() if order[0] == pid],
+        })
+    models_list.append({"id": "claude", "name": "Claude", "model": ai.get("cloud_model"),
+                        "ready": agent.cloud_ready(), "resting": False, "best_for": []})
+    models_list.append({"id": "local", "name": "Local (Ollama)", "model": ai.get("local_model"),
+                        "ready": True, "resting": False, "best_for": ["Offline fallback"]})
+    return jsonify({"routing": ai.get("routing", "task"), "mode": ai.get("backend"),
+                    "tasks": router.TASKS, "models": models_list,
+                    "current": router.current(), "routes": router.recent()})
 
 
 @app.route("/api/memory")

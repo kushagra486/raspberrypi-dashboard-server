@@ -24,6 +24,8 @@ def isolated(tmp_path, monkeypatch):
     providers._models.clear()
     providers._cooldown.clear()
     monitor._last.clear()
+    from pideck import router
+    router.clear()
     monitor.recent.clear()
     yield tmp_path
 
@@ -114,6 +116,7 @@ def test_chain_fails_over_and_comes_back(monkeypatch):
         return Stub(name, plan.get(name, [("Hi.", [], False)]))
 
     monkeypatch.setattr(agent.Session, "_make", make)
+    config.save_settings({"ai": {"routing": "chain"}})
     monkeypatch.setenv("GEMINI_API_KEY", "k" * 20)
     monkeypatch.setenv("GROQ_API_KEY", "k" * 20)
     s = agent.Session()
@@ -273,3 +276,63 @@ def test_plain_summary_uses_real_numbers():
                                        "cleanable": [{"title": "Cache: pip", "size": "800 MB"}],
                                        "log_errors": {"total": 104}})
     assert lines[0] == "Disk 26% full, 81 GB free." and "Cache: pip (800 MB)" in lines[1] and "104" in lines[2]
+
+
+# -- task router ------------------------------------------------------------------
+
+def test_classify_tasks():
+    from pideck import router
+    assert router.classify("write a python script to rename my photos")[0] == "code"
+    assert router.classify("how hot is the pi right now")[0] == "system"
+    assert router.classify("explain why the sky is blue in detail please, with physics")[0] == "reasoning"
+    assert router.classify("draft an email to my landlord about the leaking tap tomorrow")[0] == "writing"
+    assert router.classify("capital of France?")[0] == "quick"
+
+
+def test_order_keeps_claude_and_local_last():
+    from pideck import router
+    chain = ["gemini", "groq", "nvidia", "openrouter", "claude", "local"]
+    assert router.order(chain, "code") == ["nvidia", "openrouter", "groq", "gemini", "claude", "local"]
+    assert router.order(chain, "quick")[:2] == ["groq", "gemini"]
+
+
+def test_routes_logged_with_model_and_switch(monkeypatch):
+    from pideck import router
+    plan = {"groq": [lambda: providers.ProviderError("groq", "rate limit reached", 60)]}
+
+    def make(self, name):
+        stub = Stub(name, plan.get(name, [("Paris.", [], False)]))
+        stub.model = name + "-model"
+        return stub
+    monkeypatch.setattr(agent.Session, "_make", make)
+    monkeypatch.setenv("GEMINI_API_KEY", "k" * 20)
+    monkeypatch.setenv("GROQ_API_KEY", "k" * 20)
+    out = agent.Session().send("capital of France?")
+    assert out["task"] == "quick" and out["model"] == "gemini-model"
+    route = router.recent(1)[0]
+    assert route["task"] == "quick" and route["backend"] == "gemini" and route["status"] == "answered"
+    assert route["skipped"][0]["backend"] == "groq" and route["ms"] is not None
+    assert router.current() is None
+    c, _ = client_headers()
+    data = c.get("/api/ai/routes", headers={"Host": HOST}).json
+    assert data["routes"][0]["question"] == "capital of France?"
+    nim = next(m for m in data["models"] if m["id"] == "nvidia")
+    assert nim["ready"] is False and "Code" in nim["best_for"]
+
+
+def test_new_providers_join_an_old_saved_chain(monkeypatch):
+    config.save_settings({"ai": {"chain": ["gemini", "groq", "claude", "local"]}})
+    monkeypatch.setenv("NVIDIA_API_KEY", "k" * 20)
+    assert agent.Session()._candidates() == ["nvidia", "local"]
+
+
+def test_cloudflare_key_needs_account(isolated):
+    with pytest.raises(ValueError):
+        providers.save_key("cloudflare", "just-a-token-123456")
+    providers.save_key("cloudflare", "0123456789abcdef0123456789abcdef:tok_abcdefghijkl")
+    assert providers.has_key("cloudflare")
+    assert providers._base("cloudflare").endswith("/accounts/0123456789abcdef0123456789abcdef/ai/v1")
+    env = (isolated / "env").read_text()
+    assert "CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef" in env
+    providers.save_key("cloudflare", None)
+    assert not providers.has_key("cloudflare") and "CLOUDFLARE" not in (isolated / "env").read_text()
