@@ -191,7 +191,7 @@ def test_housekeeping_report(monkeypatch):
     monkeypatch.setattr(housekeeper.models, "ask",
                         lambda role, prompt, system=None, light=False: asked.append((role, light)) or "- all fine")
     rep = housekeeper.run()
-    assert rep["summary"] == "- all fine" and asked == [("files", True)]
+    assert rep["summary"] == "- all fine" and asked == [("quick", True)]
     assert housekeeper.report()["facts"]["cleanable_total"] == "1.2 GB"
     text = housekeeper.describe()
     assert "x.service" in text and "Local model's notes" in text
