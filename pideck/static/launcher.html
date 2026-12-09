@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="pideck-token" content="{{ token }}">
+  <title>PiDeck</title>
+  <link rel="stylesheet" href="/static/launcher.css">
+</head>
+<body>
+  <div id="wallpaper"></div>
+
+  <header class="topbar">
+    <div>
+      <div id="greeting" class="greeting"></div>
+      <div id="clock" class="clock">--:--</div>
+    </div>
+    <div id="statbar" class="statbar" aria-live="off"></div>
+  </header>
+
+  <nav id="modes" class="modes" aria-label="Modes"></nav>
+
+  <main>
+    <section id="favorites-wrap">
+      <h2>Favorites</h2>
+      <div id="favorites" class="tiles"></div>
+    </section>
+    <section>
+      <h2 id="mode-title">Apps</h2>
+      <div id="tiles" class="tiles"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <!-- Side panels -->
+  <aside id="panel-agent" class="panel" aria-label="AI agent" hidden>
+    <header class="panel-head">
+      <h2>✨ AI Agent <small id="agent-backend"></small></h2>
+      <button class="close" data-close>✕</button>
+    </header>
+    <div id="chat" class="chat"></div>
+    <div id="approvals"></div>
+    <form id="chat-form" class="chat-form">
+      <input id="chat-input" autocomplete="off" placeholder="Ask about the Pi, or tell it what to do…">
+      <button>Send</button>
+    </form>
+  </aside>
+
+  <aside id="panel-smart" class="panel" aria-label="Devices" hidden>
+    <header class="panel-head">
+      <h2>💡 Devices</h2>
+      <button class="close" data-close>✕</button>
+    </header>
+    <div id="devices" class="tiles small"></div>
+    <p class="hint">Add GPIO devices (lamps, relays, fans) in Customize → Devices.</p>
+  </aside>
+
+  <aside id="panel-stats" class="panel" aria-label="System" hidden>
+    <header class="panel-head">
+      <h2>📊 System</h2>
+      <button class="close" data-close>✕</button>
+    </header>
+    <div id="stats-detail" class="stats-detail"></div>
+    <button id="ask-health" class="wide">Ask the agent for a health check</button>
+  </aside>
+
+  <aside id="panel-customize" class="panel wide-panel" aria-label="Customize" hidden>
+    <header class="panel-head">
+      <h2>🎨 Customize</h2>
+      <button class="close" data-close>✕</button>
+    </header>
+    <form id="customize">
+      <fieldset>
+        <legend>Look</legend>
+        <label>Your name <input name="user_name" maxlength="40"></label>
+        <label>Theme
+          <select name="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="auto">Follow system</option></select>
+        </label>
+        <label>Accent colour <input type="color" name="accent"></label>
+        <label>Wallpaper
+          <select name="wallpaper_preset">
+            <option value="aurora">Aurora</option><option value="sunset">Sunset</option>
+            <option value="ocean">Ocean</option><option value="forest">Forest</option>
+            <option value="midnight">Midnight</option><option value="custom">Image URL…</option>
+          </select>
+        </label>
+        <label id="wallpaper-url-row" hidden>Image URL <input name="wallpaper_url" type="url" placeholder="https://…"></label>
+        <label>Tile size
+          <select name="tile_size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select>
+        </label>
+        <label class="check"><input type="checkbox" name="clock_24h"> 24-hour clock</label>
+        <label class="check"><input type="checkbox" name="show_stats"> Show CPU / temperature bar</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Modes shown</legend>
+        <div id="mode-checks" class="checks"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Apps</legend>
+        <p class="hint">★ adds to Favorites. Untick to hide a tile.</p>
+        <div id="app-checks" class="app-checks"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>AI</legend>
+        <label>Brain
+          <select name="backend">
+            <option value="auto">Cloud, local model when offline</option>
+            <option value="cloud">Cloud only (Claude)</option>
+            <option value="local">Local only (Ollama)</option>
+          </select>
+        </label>
+        <label>Cloud model <input name="cloud_model"></label>
+        <label>Thinking effort
+          <select name="effort"><option value="low">Low (faster, cheaper)</option><option value="medium">Medium</option><option value="high">High</option></select>
+        </label>
+        <label>Local model <input name="local_model"></label>
+        <p id="cloud-status" class="hint"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Devices (GPIO)</legend>
+        <div id="gpio-rows"></div>
+        <button type="button" id="add-gpio">+ Add device</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Desktop</legend>
+        <label class="check"><input type="checkbox" name="keep_desktop_panel"> Keep the Pi OS taskbar under PiDeck (applies after re-running install.sh)</label>
+      </fieldset>
+
+      <div class="actions"><button type="submit">Save</button></div>
+    </form>
+  </aside>
+
+  <script src="/static/launcher.js"></script>
+</body>
+</html>

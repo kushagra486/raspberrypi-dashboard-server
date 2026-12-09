@@ -1,0 +1,66 @@
+"""Settings stored in ~/.config/pideck/settings.json, merged over defaults."""
+
+import copy
+import json
+import os
+from pathlib import Path
+
+CONFIG_DIR = Path(os.environ.get("PIDECK_CONFIG_DIR", Path.home() / ".config" / "pideck"))
+SETTINGS_FILE = CONFIG_DIR / "settings.json"
+
+DEFAULTS = {
+    "appearance": {
+        "theme": "dark",            # dark | light | auto
+        "accent": "#7c5cff",
+        "wallpaper": "aurora",      # preset name, or an image path/URL
+        "tile_size": "medium",      # small | medium | large
+        "clock_24h": True,
+        "show_stats": True,
+        "user_name": "",
+    },
+    "modes": ["home", "watch", "play", "stream", "ai", "smart", "system"],
+    "hidden_apps": [],
+    "favorites": ["youtube", "kodi", "retroarch", "agent"],
+    "ai": {
+        "backend": "auto",          # auto (cloud, else local) | cloud | local
+        "cloud_model": "claude-opus-5-5",
+        "effort": "medium",
+        "local_model": "qwen2.5:3b",
+        "ollama_url": "http://127.0.0.1:11434",
+    },
+    "gpio_devices": [
+        # {"name": "Desk lamp", "pin": 17, "icon": "💡"}
+    ],
+    "keep_desktop_panel": False,
+}
+
+ALLOWED_TOP_KEYS = set(DEFAULTS)
+
+
+def _merge(base, override):
+    out = copy.deepcopy(base)
+    for key, value in (override or {}).items():
+        if isinstance(out.get(key), dict) and isinstance(value, dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def load_settings():
+    try:
+        data = json.loads(SETTINGS_FILE.read_text())
+    except (OSError, ValueError):
+        data = {}
+    return _merge(DEFAULTS, {k: v for k, v in data.items() if k in ALLOWED_TOP_KEYS})
+
+
+def save_settings(changes):
+    """Merge `changes` into the stored settings and return the result."""
+    current = load_settings()
+    merged = _merge(current, {k: v for k, v in changes.items() if k in ALLOWED_TOP_KEYS})
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(merged, indent=2))
+    tmp.replace(SETTINGS_FILE)
+    return merged

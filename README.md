@@ -60,6 +60,49 @@ logs beyond the newest 100 MB, and thumbnail and pip caches. `--extras` removes
 apps such as LibreOffice, Wolfram, Scratch, Sonic Pi and Thonny if they're
 installed. It never runs `rpi-update`, which installs beta firmware.
 
+## PiDeck: a full-screen launcher with an AI agent
+
+PiDeck replaces the Pi OS desktop icons and taskbar with a TV-style launcher
+you can drive with a mouse, keyboard, remote or gamepad. Pi OS stays
+underneath, so every normal app still works, and the **Classic desktop** tile
+brings the stock taskbar back for the session.
+
+- **Modes**: Watch (YouTube, Netflix, Prime Video, Kodi, VLC, Spotify), Play
+  (RetroArch, Mednafen, SuperTuxKart, web games), Stream (Moonlight, Steam
+  Link, Xbox Cloud, Twitch), AI, Smart home and System. Tiles for apps that
+  aren't installed offer to install them.
+- **AI agent** (press `/`, or **Y** on a gamepad): checks the Pi's health,
+  reads logs, restarts services, updates and cleans up the system, opens apps
+  and switches GPIO devices. It uses Claude when the Pi is online and a local
+  Ollama model when it isn't. Shell commands and applying updates always show
+  an **Allow / Deny** card first.
+- **Customize**: theme, accent colour, wallpaper, tile size, clock, which modes
+  and apps show, favorites, AI settings, and GPIO devices (lamps, relays, fans).
+
+Install it as your normal user, on Raspberry Pi OS Bookworm with the default
+labwc desktop:
+
+```bash
+cd ~/raspberrypi-dashboard-server
+scripts/pideck-install.sh --apps          # add --ollama for offline AI, --keep-panel to keep the taskbar
+```
+
+Then log out and back in. To remove it: `scripts/pideck-uninstall.sh`.
+
+**Cloud AI sign-in.** Run `ant auth login` on the Pi (browser sign-in to an
+Anthropic Console account, no key to copy), or put `ANTHROPIC_API_KEY=...` in
+`~/.config/pideck/env` and `chmod 600` it. Cloud requests are billed to that
+account. Without either, the agent uses the local model.
+
+**How it's built.** `pideck/server.py` is a small Flask app on
+`127.0.0.1:8765` only. It rejects requests whose Host isn't localhost and
+requires a per-start random token on every request that changes something, so
+web pages you visit can't drive it. The agent loop (`pideck/agent.py`) runs on
+the Pi and calls the Claude Messages API directly, because its tools act on
+the Pi and need your on-screen approval. In-launcher installs, updates and
+service restarts use `sudo -n`, which works for the default Pi user (it has
+passwordless sudo); for other users those actions report an error.
+
 ## Security note
 
 There's no authentication. Anyone who can reach the port can see your Pi's
