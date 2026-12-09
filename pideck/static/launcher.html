@@ -25,6 +25,7 @@
       <span class="brand-mark" aria-hidden="true">◈</span>
       <span id="assistant-name">JARVIS</span>
       <span id="link-status" class="chip">STANDBY</span>
+      <button id="voice-chip" class="chip voice-chip" title="Wake word on/off">VOICE OFF</button>
     </div>
     <div class="topcenter">
       <div id="date" class="date"></div>
@@ -79,6 +80,7 @@
         <span class="prompt" aria-hidden="true">&gt;</span>
         <input id="command-input" autocomplete="off" spellcheck="false"
                aria-label="Command" placeholder="Ask anything, or tell me what to do…">
+        <button type="button" id="mic" class="mic" aria-label="Speak a command" title="Push to talk">🎙</button>
         <button aria-label="Send">⏎</button>
       </form>
       <div class="quick" id="quick"></div>
@@ -99,6 +101,69 @@
   </footer>
 
   <div id="toast" class="toast" role="status" hidden></div>
+
+  <aside id="panel-storage" class="panel storage-panel" aria-label="Storage" hidden>
+    <header class="panel-head">
+      <h2>Storage</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+
+    <section class="st-section">
+      <h3>Drives</h3>
+      <div id="st-drives"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Scan</h3>
+      <form id="st-scan" class="row">
+        <input name="path" placeholder="Home folder" aria-label="Folder to scan">
+        <button>Scan</button>
+      </form>
+      <p id="st-scan-status" class="hint"></p>
+    </section>
+
+    <section class="st-section" id="st-overview" hidden>
+      <h3>What's using space</h3>
+      <div id="st-catbar" class="catbar"></div>
+      <div id="st-legend" class="legend"></div>
+      <div class="two">
+        <div><h4>Folders</h4><div id="st-folders"></div></div>
+        <div><h4>Largest files</h4><div id="st-largest"></div></div>
+      </div>
+      <h4>Projects</h4>
+      <div id="st-projects"></div>
+      <h4>Software and system</h4>
+      <div id="st-software"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Clean up</h3>
+      <p class="hint">Personal files go to the Trash, so you can restore them from the file manager. Caches and build output are rebuilt by their apps.</p>
+      <button id="st-find">Find things to clean</button>
+      <div id="st-findings"></div>
+      <div id="st-clean-bar" class="row" hidden>
+        <span id="st-selected" class="hint"></span>
+        <button id="st-clean" class="warn-btn">Clean selected</button>
+      </div>
+    </section>
+
+    <section class="st-section">
+      <h3>Sort files</h3>
+      <form id="st-organize" class="row">
+        <input name="path" value="~/Downloads" aria-label="Folder to sort">
+        <select name="mode" aria-label="How to sort">
+          <option value="library">Into Videos, Music, Pictures, Documents</option>
+          <option value="subfolders">Into type folders inside it</option>
+        </select>
+        <button>Preview</button>
+      </form>
+      <div id="st-plan"></div>
+      <div class="row">
+        <button id="st-apply" class="warn-btn" hidden>Move files</button>
+        <button id="st-undo">Undo last sort</button>
+      </div>
+    </section>
+  </aside>
 
   <aside id="panel-customize" class="panel" aria-label="Customize" hidden>
     <header class="panel-head">
@@ -159,8 +224,45 @@
         <label>Thinking effort
           <select name="effort"><option value="low">Low (faster, cheaper)</option><option value="medium">Medium</option><option value="high">High</option></select>
         </label>
-        <label>Local model <input name="local_model"></label>
         <p id="cloud-status" class="hint"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Voice</legend>
+        <label class="check"><input type="checkbox" name="voice_enabled"> Listen for the wake word when PiDeck starts</label>
+        <label>Wake word engine
+          <select name="wake_engine">
+            <option value="openwakeword">openWakeWord (accurate, fixed words)</option>
+            <option value="vosk">Vosk phrase (any words, lighter)</option>
+          </select>
+        </label>
+        <label>Wake word
+          <select name="wake_word">
+            <option value="hey_jarvis">Hey Jarvis</option><option value="alexa">Alexa</option>
+            <option value="hey_mycroft">Hey Mycroft</option><option value="hey_rhasspy">Hey Rhasspy</option>
+          </select>
+        </label>
+        <label>Wake phrase (Vosk) <input name="wake_phrase" maxlength="40" placeholder="hey jarvis"></label>
+        <label>Speech recognition
+          <select name="stt">
+            <option value="vosk">Vosk (fast, light)</option>
+            <option value="whisper">Whisper (more accurate, slower)</option>
+          </select>
+        </label>
+        <label>Whisper size
+          <select name="whisper_model"><option value="tiny.en">tiny</option><option value="base.en">base</option><option value="small.en">small (Pi 5)</option></select>
+        </label>
+        <label>Sensitivity <input type="range" name="sensitivity" min="0.2" max="0.9" step="0.05"></label>
+        <label>Microphone <input name="mic" placeholder="default"></label>
+        <p class="hint">Everything is processed on the Pi. Install the engines with <code>scripts/pideck-install.sh --voice</code>.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Local AI models</legend>
+        <p id="models-status" class="hint"></p>
+        <div id="model-roles"></div>
+        <h4 class="sub">Available models</h4>
+        <div id="model-catalog"></div>
       </fieldset>
 
       <fieldset>

@@ -30,6 +30,17 @@ DEFAULTS = {
         "effort": "medium",
         "local_model": "qwen2.5:3b",
         "ollama_url": "http://127.0.0.1:11434",
+        "roles": {"quick": "qwen2.5:0.5b", "code": "qwen2.5-coder:1.5b", "files": "qwen2.5:1.5b"},
+    },
+    "voice": {
+        "enabled": False,           # listen for the wake word when PiDeck starts
+        "wake_engine": "openwakeword",  # openwakeword (fixed words) | vosk (any phrase)
+        "wake_word": "hey_jarvis",  # openWakeWord model name
+        "wake_phrase": "hey jarvis",  # for the vosk engine
+        "stt": "vosk",              # vosk (light) | whisper (more accurate, slower)
+        "whisper_model": "base.en",
+        "mic": "default",           # ALSA device, see `arecord -L`
+        "sensitivity": 0.5,
     },
     "gpio_devices": [
         # {"name": "Desk lamp", "pin": 17, "icon": "💡"}

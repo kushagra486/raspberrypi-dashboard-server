@@ -1,0 +1,4 @@
+# Offline voice input for PiDeck (installed by scripts/pideck-install.sh --voice)
+numpy
+vosk>=0.3.45
+openwakeword>=0.6

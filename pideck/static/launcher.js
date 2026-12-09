@@ -126,7 +126,7 @@ function buildTicks() {
   }
 }
 
-const CORE_TEXT = { idle: "Standing by", thinking: "Processing", speaking: "Speaking", alert: "Awaiting authorization", error: "Link error" };
+const CORE_TEXT = { listening: "Listening", transcribing: "Transcribing", idle: "Standing by", thinking: "Processing", speaking: "Speaking", alert: "Awaiting authorization", error: "Link error" };
 function setCore(mode) {
   const core = document.getElementById("core");
   core.className = `core ${mode}`;
@@ -150,11 +150,13 @@ function speak(text) {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.voice = voice; u.rate = 1.02; u.pitch = 0.9;
-    u.onstart = () => setCore("speaking");
-    u.onend = u.onerror = () => setCore("idle");
+    u.onstart = () => { setCore("speaking"); pauseVoice(true); };
+    u.onend = u.onerror = () => { setCore("idle"); pauseVoice(false); };
     speechSynthesis.speak(u);
   } else {
+    pauseVoice(true);
     api("/api/speak", { method: "POST", body: { text } });  // espeak-ng on the Pi
+    setTimeout(() => pauseVoice(false), Math.min(60000, 1500 + text.length * 75));
   }
 }
 
@@ -258,7 +260,7 @@ function renderDock() {
   const apps = visibleApps();
   const favs = state.settings.favorites.map((id) => apps.find((a) => a.id === id)).filter(Boolean);
   const item = (icon, label, onclick) => el("button", { onclick, "aria-label": label }, icon, el("span", { class: "tip" }, label));
-  const extras = ["customize", "desktop"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
+  const extras = ["storage", "customize", "desktop"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
     .filter((a) => !favs.includes(a));
   document.getElementById("dock").replaceChildren(
     ...favs.map((a) => item(a.icon, a.name, () => openApp(a))),
@@ -272,6 +274,7 @@ async function openApp(app) {
   if (app.builtin === "smart") return document.querySelector("#devices button")?.focus();
   if (app.builtin === "stats") return sendChat("Give me a full status report on the Pi.");
   if (app.builtin === "customize") return openPanel("customize");
+  if (app.builtin === "storage") return openPanel("storage");
   if (!app.installed) {
     if (!app.package) return toast(app.note || `${app.name} isn't installed.`);
     if (!confirm(`${app.name} isn't installed. Install the "${app.package}" package now? This can take a few minutes.`)) return;
@@ -293,6 +296,7 @@ function openPanel(name) {
   if (!panel) return;
   panel.hidden = false;
   if (name === "customize") fillCustomize();
+  if (name === "storage") loadStorage();
   panel.querySelector("input, select, button:not(.close)")?.focus();
 }
 
@@ -402,7 +406,16 @@ function fillCustomize() {
   f.backend.value = s.ai.backend;
   f.cloud_model.value = s.ai.cloud_model;
   f.effort.value = s.ai.effort;
-  f.local_model.value = s.ai.local_model;
+  const v = s.voice;
+  f.voice_enabled.checked = v.enabled;
+  f.wake_engine.value = v.wake_engine;
+  f.wake_word.value = v.wake_word;
+  f.wake_phrase.value = v.wake_phrase;
+  f.stt.value = v.stt;
+  f.whisper_model.value = v.whisper_model;
+  f.sensitivity.value = v.sensitivity;
+  f.mic.value = v.mic;
+  loadModels();
   f.keep_desktop_panel.checked = s.keep_desktop_panel;
   document.getElementById("cloud-status").textContent = s.cloud_ready
     ? "Cloud sign-in found. Cloud requests are billed to your Anthropic Console account."
@@ -479,7 +492,16 @@ document.getElementById("customize").addEventListener("submit", async (e) => {
       modes: modes.length ? modes : ["home"],
       hidden_apps: state.apps.map((a) => a.id).filter((id) => !shown.has(id)),
       favorites,
-      ai: { backend: f.backend.value, cloud_model: f.cloud_model.value.trim(), effort: f.effort.value, local_model: f.local_model.value.trim() },
+      ai: {
+        backend: f.backend.value, cloud_model: f.cloud_model.value.trim(), effort: f.effort.value,
+        ...roleChoices(),
+      },
+      voice: {
+        enabled: f.voice_enabled.checked, wake_engine: f.wake_engine.value, wake_word: f.wake_word.value,
+        wake_phrase: f.wake_phrase.value.trim().toLowerCase() || "hey jarvis", stt: f.stt.value,
+        whisper_model: f.whisper_model.value, sensitivity: parseFloat(f.sensitivity.value),
+        mic: f.mic.value.trim() || "default",
+      },
       gpio_devices: gpio,
       keep_desktop_panel: f.keep_desktop_panel.checked,
     },
@@ -587,6 +609,298 @@ function pollGamepads() {
   requestAnimationFrame(pollGamepads);
 }
 
+// ---------- voice ----------
+
+const voice = { state: "off" };
+
+function pauseVoice(paused) {
+  if (voice.state !== "off") api("/api/voice/pause", { method: "POST", body: { paused } });
+}
+
+function chime(up = true) {
+  try {
+    const ctx = chime.ctx || (chime.ctx = new AudioContext());
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(up ? 660 : 880, ctx.currentTime);
+    o.frequency.linearRampToValueAtTime(up ? 990 : 550, ctx.currentTime + 0.12);
+    g.gain.setValueAtTime(0.08, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    o.connect(g).connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.25);
+  } catch { /* no audio output */ }
+}
+
+function showVoice(state) {
+  voice.state = state;
+  const chip = document.getElementById("voice-chip");
+  chip.textContent = { off: "VOICE OFF", standby: "VOICE STANDBY", listening: "LISTENING", transcribing: "TRANSCRIBING" }[state] || state;
+  chip.className = `chip voice-chip ${state}`;
+  document.getElementById("mic").classList.toggle("live", state === "listening");
+  if (state === "listening") { setCore("listening"); chime(true); }
+  else if (state === "transcribing") setCore("transcribing");
+  else if (["listening", "transcribing"].some((c) => document.getElementById("core").classList.contains(c))) setCore("idle");
+}
+
+async function refreshVoice() {
+  const st = await api("/api/voice");
+  showVoice(st.state || "off");
+}
+
+document.getElementById("voice-chip").addEventListener("click", async () => {
+  const r = await api("/api/voice", { method: "POST", body: { enabled: !["standby", "listening", "transcribing"].includes(voice.state) } });
+  if (!r.httpOk) toast(r.message);
+  refreshVoice();
+});
+
+document.getElementById("mic").addEventListener("click", async () => {
+  const r = await api("/api/voice/listen", { method: "POST" });
+  if (!r.httpOk) toast(r.message);
+});
+
+function connectEvents() {
+  const es = new EventSource("/api/events");
+  es.onmessage = (msg) => {
+    let ev;
+    try { ev = JSON.parse(msg.data); } catch { return; }
+    if (ev.type === "voice") showVoice(ev.state);
+    else if (ev.type === "heard") { chime(false); sendChat(ev.text); }
+    else if (ev.type === "voice_error") { toast(ev.text); if (document.getElementById("core").classList.contains("listening")) setCore("idle"); }
+  };
+}
+
+// ---------- local models ----------
+
+const ROLE_LABELS = { assistant: "Assistant (offline agent)", quick: "Quick answers", code: "Code", files: "Files" };
+let modelInfo = null;
+
+function roleChoices() {
+  const out = {};
+  const pick = (role) => document.querySelector(`[name="role_${role}"]`)?.value;
+  if (pick("assistant")) out.local_model = pick("assistant");
+  const roles = {};
+  for (const r of ["quick", "code", "files"]) if (pick(r)) roles[r] = pick(r);
+  if (Object.keys(roles).length) out.roles = roles;
+  return out;
+}
+
+async function loadModels() {
+  modelInfo = await api("/api/models");
+  const m = modelInfo;
+  const names = new Set([...(m.installed || []).map((x) => x.name), ...Object.values(m.roles)]);
+  document.getElementById("models-status").textContent = m.error
+    ? m.error
+    : `${m.installed.length} installed · this Pi has ${m.ram_gb} GB of memory · bigger models are smarter but slower.`;
+  document.getElementById("model-roles").replaceChildren(...Object.entries(ROLE_LABELS).map(([role, label]) =>
+    el("label", {}, label, el("select", { name: `role_${role}` }, ...[...names].map((n) =>
+      el("option", { value: n, selected: n === m.roles[role] }, n + ((m.installed || []).some((x) => x.name === n) ? "" : " (not installed)")))))));
+  document.getElementById("model-catalog").replaceChildren(...m.catalog.map((c) => {
+    const have = (m.installed || []).some((x) => x.name === c.name || x.name === c.name + ":latest");
+    const pull = m.pulls[c.name];
+    let action;
+    if (have) action = el("span", { class: "hint" }, "Installed");
+    else if (pull && !["done", "failed"].includes(pull.status)) {
+      action = el("span", { class: "hint" }, pull.total ? `${Math.round((pull.completed / pull.total) * 100)}%` : pull.status);
+    } else {
+      action = el("button", { type: "button", onclick: async () => {
+        const r = await api("/api/models/pull", { method: "POST", body: { name: c.name } });
+        if (!r.httpOk) return toast(r.message);
+        toast(`Downloading ${c.name} (about ${c.size_gb} GB)…`);
+        pollModels();
+      } }, pull?.status === "failed" ? "Retry" : `Get · ${c.size_gb} GB`);
+    }
+    return el("div", { class: "model-row" + (c.fits ? "" : " nofit") },
+      el("strong", {}, c.name), action,
+      el("div", { class: "about" }, `${c.about} Good for: ${c.roles.join(", ")}.${c.fits ? "" : ` Wants ${c.min_ram_gb} GB of memory.`}`));
+  }));
+}
+
+let modelPoll;
+function pollModels() {
+  clearInterval(modelPoll);
+  modelPoll = setInterval(async () => {
+    if (document.getElementById("panel-customize").hidden) return clearInterval(modelPoll);
+    const before = JSON.stringify(modelInfo?.pulls);
+    const info = await api("/api/models");
+    if (JSON.stringify(info.pulls) !== before) {
+      const keep = roleChoices();
+      await loadModels();
+      for (const [role, name] of Object.entries({ assistant: keep.local_model, ...(keep.roles || {}) })) {
+        const sel = document.querySelector(`[name="role_${role}"]`);
+        if (sel && name) sel.value = name;
+      }
+    }
+    if (!Object.values(info.pulls).some((p) => !["done", "failed"].includes(p.status))) clearInterval(modelPoll);
+  }, 2000);
+}
+
+// ---------- storage ----------
+
+const CAT_COLORS = {
+  video: "#ff6b6b", audio: "#ffb347", image: "#ffd93d", document: "#6bcb77", code: "#4d96ff",
+  archive: "#9b72cf", "disk image": "#c56cf0", installer: "#f78fb3", "game rom": "#ff9f43",
+  "ai model": "#35d0ff", database: "#1dd1a1", other: "#7f8c8d",
+};
+const short = (p) => p.replace(/^\/home\/[^/]+/, "~");
+const fmtSize = (n) => fmtBytes(n || 0);
+
+function meter(pct, hot) {
+  return el("div", { class: "meter" + (hot ? " hot" : "") }, el("i", { style: `width:${Math.min(Math.max(pct, 0), 100)}%` }));
+}
+
+async function loadStorage() {
+  loadDrives();
+  const st = await api("/api/storage/scan");
+  showScan(st);
+  if (st.running) watchScan(); else loadSummary();
+}
+
+async function loadDrives() {
+  const drives = await api("/api/storage/drives");
+  document.getElementById("st-drives").replaceChildren(...(Array.isArray(drives) ? drives : []).map((d) => {
+    const label = d.mounted ? `${d.mountpoint}` : `${d.label || d.device} (not mounted)`;
+    const btn = d.mounted
+      ? (d.removable ? el("button", { onclick: () => mountDrive(d.device, true) }, "Eject") : el("span"))
+      : el("button", { onclick: () => mountDrive(d.device, false) }, "Mount");
+    return el("div", { class: "drive" },
+      el("div", {}, el("strong", {}, label), el("div", { class: "meta" },
+        d.mounted ? `${fmtSize(d.used)} used · ${fmtSize(d.free)} free of ${fmtSize(d.total)} · ${d.fstype}` : `${fmtSize(d.total)} · ${d.fstype}`)),
+      btn,
+      d.mounted ? meter(d.percent, d.percent > 90) : null);
+  }));
+}
+
+async function mountDrive(device, unmount) {
+  const r = await api("/api/storage/mount", { method: "POST", body: { device, unmount } });
+  toast(r.message || (unmount ? "Ejected." : "Mounted."));
+  loadDrives();
+}
+
+function showScan(st) {
+  const out = document.getElementById("st-scan-status");
+  if (st.running) out.textContent = `Scanning ${short(st.root)}: ${st.phase}, ${st.files.toLocaleString()} files, ${fmtSize(st.bytes)}…`;
+  else if (st.phase === "failed") out.textContent = `Scan failed: ${st.error}`;
+  else if (st.finished) out.textContent = `Last scan of ${short(st.root)} finished ${new Date(st.finished * 1000).toLocaleTimeString()}.`;
+  else out.textContent = "Scan a folder to see what's using space. Your home folder takes a minute or two.";
+}
+
+let scanTimer;
+function watchScan() {
+  clearInterval(scanTimer);
+  scanTimer = setInterval(async () => {
+    const st = await api("/api/storage/scan");
+    showScan(st);
+    if (!st.running) { clearInterval(scanTimer); loadSummary(); }
+  }, 1500);
+}
+
+document.getElementById("st-scan").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await api("/api/storage/scan", { method: "POST", body: { path: e.target.path.value.trim() } });
+  if (!r.httpOk) return toast(r.message);
+  showScan(r);
+  watchScan();
+});
+
+function listRows(items, max) {
+  return items.map((it) => el("div", { class: "list-row", title: it.title || it.name },
+    el("span", { class: "name" }, it.name), el("span", { class: "size" }, fmtSize(it.bytes)),
+    meter((it.bytes / (max || 1)) * 100)));
+}
+
+async function loadSummary() {
+  const s = await api("/api/storage/summary");
+  const box = document.getElementById("st-overview");
+  box.hidden = !s.scanned;
+  if (!s.scanned) return;
+  const total = s.total_bytes || 1;
+  document.getElementById("st-catbar").replaceChildren(...s.categories.map((c) =>
+    el("i", { style: `width:${(c.bytes / total) * 100}%;background:${CAT_COLORS[c.category] || "#888"}`, title: `${c.category} ${fmtSize(c.bytes)}` })));
+  document.getElementById("st-legend").replaceChildren(...s.categories.map((c) =>
+    el("span", { style: `--c:${CAT_COLORS[c.category] || "#888"}` }, `${c.category} ${fmtSize(c.bytes)} · ${c.files.toLocaleString()}`)));
+  document.getElementById("st-folders").replaceChildren(...listRows(
+    s.folders.map((f) => ({ name: f.folder, bytes: f.bytes })), s.folders[0]?.bytes));
+  document.getElementById("st-largest").replaceChildren(...listRows(
+    s.largest.slice(0, 12).map((f) => ({ name: f.path.split("/").pop(), title: short(f.path), bytes: f.bytes })), s.largest[0]?.bytes));
+  document.getElementById("st-projects").replaceChildren(...(s.projects.length ? s.projects.slice(0, 15).map((p) =>
+    el("div", { class: "list-row", title: short(p.path) },
+      el("span", { class: "name" }, `${p.path.split("/").pop()} · ${p.kind} · edited ${p.modified ? new Date(p.modified * 1000).toLocaleDateString() : "?"}`),
+      el("span", { class: "size" }, fmtSize(p.bytes) + (p.artifacts_bytes ? ` (${fmtSize(p.artifacts_bytes)} build output)` : ""))))
+    : [el("p", { class: "hint" }, "No coding projects found.")]));
+  const sys = s.system || {};
+  const soft = (s.software || []).slice(0, 10);
+  document.getElementById("st-software").replaceChildren(
+    el("p", { class: "hint" }, [
+      sys.apt_cache != null ? `Package cache ${fmtSize(sys.apt_cache)}` : null,
+      sys.journal != null ? `system logs ${fmtSize(sys.journal)}` : null,
+      sys.autoremovable_packages != null ? `${sys.autoremovable_packages} unneeded packages` : null,
+    ].filter(Boolean).join(" · ") + ". The assistant's \"update and clean up\" clears these."),
+    ...listRows(soft.map((p) => ({ name: `${p.name}${p.about ? " · " + p.about : ""}`, bytes: p.bytes })), soft[0]?.bytes));
+}
+
+let findingsList = [];
+function updateSelected() {
+  const picked = findingsList.filter((f) => document.getElementById(`f-${f.id}`)?.checked);
+  document.getElementById("st-selected").textContent = `${picked.length} selected · about ${fmtSize(picked.reduce((a, f) => a + f.bytes, 0))}`;
+  document.getElementById("st-clean").disabled = !picked.length;
+  return picked;
+}
+
+async function loadFindings() {
+  document.getElementById("st-findings").replaceChildren(el("p", { class: "hint" }, "Looking…"));
+  findingsList = await api("/api/storage/findings");
+  if (!Array.isArray(findingsList)) findingsList = [];
+  document.getElementById("st-clean-bar").hidden = !findingsList.length;
+  document.getElementById("st-findings").replaceChildren(...(findingsList.length ? findingsList.map((f) =>
+    el("label", { class: "finding" },
+      el("input", { type: "checkbox", id: `f-${f.id}`, checked: ["cache", "trash", "build_output", "empty_dirs", "broken_links"].includes(f.kind), onchange: updateSelected }),
+      el("span", {}, f.title), el("span", { class: "size" }, f.bytes ? fmtSize(f.bytes) : ""),
+      el("span", { class: "detail" }, f.detail + (f.paths.length > 1 ? ` (${f.paths.length} items)` : ""))))
+    : [el("p", { class: "hint" }, "Nothing worth cleaning. Run a scan first to find duplicates and old projects.")]));
+  updateSelected();
+}
+
+document.getElementById("st-find").addEventListener("click", loadFindings);
+document.getElementById("st-clean").addEventListener("click", async () => {
+  const picked = updateSelected();
+  if (!picked.length) return;
+  if (!confirm(`Clean ${picked.length} item(s), about ${fmtSize(picked.reduce((a, f) => a + f.bytes, 0))}?\n\n` +
+    picked.map((f) => "• " + f.title).join("\n"))) return;
+  const r = await api("/api/storage/clean", { method: "POST", body: { ids: picked.map((f) => f.id) } });
+  toast(`Freed about ${fmtSize(r.freed)}.` + (r.errors?.length ? ` ${r.errors.length} problem(s): ${r.errors[0]}` : ""));
+  loadFindings();
+  loadDrives();
+});
+
+let currentPlan = null;
+document.getElementById("st-organize").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await api("/api/storage/organize", { method: "POST", body: { path: e.target.path.value.trim(), mode: e.target.mode.value } });
+  const box = document.getElementById("st-plan");
+  const apply = document.getElementById("st-apply");
+  if (!r.httpOk) { box.replaceChildren(); apply.hidden = true; return toast(r.message); }
+  currentPlan = r;
+  apply.hidden = !r.moves.length;
+  apply.textContent = `Move ${r.moves.length} files`;
+  box.replaceChildren(...(r.moves.length ? r.moves.slice(0, 60).map((m) =>
+    el("div", { class: "plan-row" }, el("b", {}, m.from.split("/").pop()), ` → ${short(m.to.slice(0, m.to.lastIndexOf("/")))}`))
+    : [el("p", { class: "hint" }, "Nothing to sort here.")]),
+  ...(r.moves.length > 60 ? [el("p", { class: "hint" }, `…and ${r.moves.length - 60} more`)] : []));
+});
+
+document.getElementById("st-apply").addEventListener("click", async () => {
+  if (!currentPlan || !confirm(`Move ${currentPlan.moves.length} files? You can undo this.`)) return;
+  const r = await api("/api/storage/organize/apply", { method: "POST", body: { plan: currentPlan.plan } });
+  toast(r.httpOk ? `Moved ${r.moved} files.` : r.message);
+  currentPlan = null;
+  document.getElementById("st-apply").hidden = true;
+  document.getElementById("st-plan").replaceChildren();
+});
+
+document.getElementById("st-undo").addEventListener("click", async () => {
+  const r = await api("/api/storage/organize/undo", { method: "POST" });
+  toast(r.httpOk ? `Put back ${r.restored} files.` : r.message);
+});
+
 // ---------- start ----------
 
 async function loadSettings() {
@@ -613,5 +927,7 @@ async function loadApps() {
   setInterval(tickClock, 1000);
   setInterval(loadStats, 5000);
   requestAnimationFrame(pollGamepads);
+  connectEvents();
+  refreshVoice();
   document.querySelector(".tile, .dock button")?.focus();
 })();

@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Install PiDeck, the full-screen launcher, on Raspberry Pi OS (Bookworm, labwc).
 #
-#   scripts/pideck-install.sh [--apps] [--ollama] [--keep-panel]
+#   scripts/pideck-install.sh [--apps] [--voice] [--whisper] [--models] [--keep-panel]
 #
 #   --apps        also install Kodi, VLC, RetroArch, SuperTuxKart and the
 #                 Widevine DRM module (Netflix / Prime Video / Spotify)
-#   --ollama      also install Ollama and the local model (offline AI)
+#   --voice       offline voice input: "Hey Jarvis" wake word (openWakeWord)
+#                 and speech recognition (Vosk small English model, ~40 MB)
+#   --whisper     also install faster-whisper for more accurate recognition
+#   --models      install Ollama and a set of local AI models sized for this
+#                 Pi's memory (several GB of downloads)
+#   --ollama      install Ollama with only the assistant model
 #   --keep-panel  keep the Pi OS taskbar visible under PiDeck
 #
 # Run it as your normal user (not with sudo). Undo with scripts/pideck-uninstall.sh.
@@ -17,14 +22,18 @@ CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 AUTOSTART="$CONF/labwc/autostart"
 SYSTEM_AUTOSTART=/etc/xdg/labwc/autostart
 MARK="# added by PiDeck"
-WANT_APPS=0 WANT_OLLAMA=0 KEEP_PANEL=0
+WANT_APPS=0 WANT_OLLAMA=0 WANT_MODELS=0 WANT_VOICE=0 WANT_WHISPER=0 KEEP_PANEL=0
+VOSK_URL=https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
 
 for arg in "$@"; do
   case "$arg" in
     --apps) WANT_APPS=1 ;;
     --ollama) WANT_OLLAMA=1 ;;
+    --models) WANT_OLLAMA=1; WANT_MODELS=1 ;;
+    --voice) WANT_VOICE=1 ;;
+    --whisper) WANT_VOICE=1; WANT_WHISPER=1 ;;
     --keep-panel) KEEP_PANEL=1 ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -38,7 +47,8 @@ step() { printf '\n==> %s\n' "$*"; }
 
 step "Installing system packages"
 sudo apt-get update
-sudo apt-get install -y python3-venv curl
+sudo apt-get install -y python3-venv curl unzip alsa-utils xdg-utils udisks2
+sudo apt-get install -y wtype || true   # lets the assistant type into windows on Wayland
 command -v chromium-browser >/dev/null || command -v chromium >/dev/null \
   || sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
 
@@ -55,15 +65,35 @@ python3 -m venv "$DATA/venv"
 "$DATA/venv/bin/pip" install --upgrade pip >/dev/null
 "$DATA/venv/bin/pip" install -r "$REPO/requirements.txt"
 
+if [ "$WANT_VOICE" -eq 1 ]; then
+  step "Installing offline voice input"
+  "$DATA/venv/bin/pip" install -r "$REPO/requirements-voice.txt"
+  "$DATA/venv/bin/python" -c 'import openwakeword.utils as u; u.download_models()' \
+    || echo "  (couldn't download wake-word models; the Vosk wake phrase still works)"
+  if [ ! -d "$DATA/vosk-model" ]; then
+    tmp="$(mktemp -d)"
+    curl -fL "$VOSK_URL" -o "$tmp/vosk.zip"
+    unzip -q "$tmp/vosk.zip" -d "$tmp"
+    mv "$tmp"/vosk-model-* "$DATA/vosk-model"
+    rm -rf "$tmp"
+  fi
+  if [ "$WANT_WHISPER" -eq 1 ]; then
+    "$DATA/venv/bin/pip" install faster-whisper
+  fi
+  echo "Turn on the wake word in Customize > Voice, or tap VOICE in the top bar."
+fi
+
 if [ "$WANT_OLLAMA" -eq 1 ]; then
   step "Installing Ollama and the local model"
   if ! command -v ollama >/dev/null; then
     curl -fsSL https://ollama.com/install.sh | sh
   fi
-  model="$(python3 -c 'import json,sys
-try: print(json.load(open(sys.argv[1]))["ai"]["local_model"])
-except Exception: print("qwen2.5:3b")' "$CONF/pideck/settings.json")"
-  ollama pull "$model"
+  if [ "$WANT_MODELS" -eq 1 ]; then
+    (cd "$REPO" && "$DATA/venv/bin/python" -m pideck.models setup)
+  else
+    model="$(cd "$REPO" && "$DATA/venv/bin/python" -c 'from pideck.config import load_settings; print(load_settings()["ai"]["local_model"])')"
+    ollama pull "$model"
+  fi
 fi
 
 step "Starting PiDeck with the desktop"

@@ -77,7 +77,7 @@ icon brings the stock taskbar back for the session.
   - It checks the Pi's health, reads logs, restarts services, updates and cleans up the system, opens apps and switches GPIO devices.
   - It uses Claude when the Pi is online and a local Ollama model when it isn't.
   - Shell commands and applying updates show an **Authorize / Deny** card first.
-  - It can speak its replies, using the browser's voices or `espeak-ng`.
+  - It can speak its replies, using the browser's voices or `espeak-ng`, and listen for "Hey Jarvis" (see Voice below).
 - **Customize** (palette icon in the dock):
   - the assistant's name (JARVIS by default) and your name
   - spoken replies and the boot sequence
@@ -94,6 +94,76 @@ scripts/pideck-install.sh --apps          # add --ollama for offline AI, --keep-
 ```
 
 Then log out and back in. To remove it: `scripts/pideck-uninstall.sh`.
+
+Install flags:
+
+| Flag | What it adds |
+| --- | --- |
+| `--apps` | Emulators, streaming and media apps |
+| `--ollama` | Ollama, for offline AI |
+| `--models` | Ollama plus the local models that fit your Pi's memory |
+| `--voice` | Wake word and offline speech recognition (openWakeWord + Vosk) |
+| `--whisper` | faster-whisper, for more accurate (slower) speech recognition |
+| `--keep-panel` | Keeps the stock taskbar |
+
+For everything: `scripts/pideck-install.sh --apps --models --voice`.
+
+### Voice
+
+- Say **"Hey Jarvis"** while voice standby is on, then your command. A chime
+  plays and the core glows while it listens.
+- The **VOICE** chip in the top bar turns standby on or off. The mic button
+  next to the command line listens once, without the wake word.
+- Everything runs offline on the Pi. Audio isn't recorded or sent anywhere;
+  only the text it hears goes to the assistant.
+- Customize → Voice sets the wake engine (openWakeWord, or a Vosk phrase of
+  your own), speech engine (Vosk or Whisper), sensitivity and microphone.
+
+### Local AI models
+
+`--models` pulls small open models from Ollama, picked by the Pi's RAM, and
+gives each a job:
+
+| Job | 8 GB Pi | 4 GB Pi |
+| --- | --- | --- |
+| Assistant (offline) | qwen2.5:3b | qwen2.5:1.5b |
+| Quick answers | llama3.2:1b | qwen2.5:0.5b |
+| Code | qwen2.5-coder:1.5b | qwen2.5-coder:1.5b |
+| Files (summaries, sorting) | llama3.2:1b | qwen2.5:1.5b |
+
+Customize → Local AI models shows what's installed and lets you download,
+remove or reassign models (gemma3:1b, qwen3:1.7b, llama3.2:3b and phi4-mini are
+also listed). Run `.venv/bin/python -m pideck.models setup` to set them up later.
+
+### Computer control
+
+The assistant can open websites, files and apps; set the volume; list and stop
+programs; type text into the focused window; check Wi-Fi; list and disable
+startup services; and reboot, shut down or suspend. Stopping a program,
+typing, power actions, disabling services, clean-ups and file moves always ask
+you to **Authorize** first.
+
+### Storage
+
+The **Storage** app (also in the dock) works like ncdu, BleachBit and
+czkawka in one place:
+
+- **Drives**: every disk and USB stick, with usage; mount unmounted ones.
+- **Scan**: indexes your home folder (or a drive) and shows space by type
+  (video, images, code, documents…), the biggest folders and files, your code
+  projects with their build output size, and installed software by size.
+- **Clean-up**: finds caches, the Trash, old downloads, duplicate files,
+  stale build folders (`node_modules`, `target`, `.venv`…), big files you
+  haven't opened in months, empty folders and broken links. Tick what to remove
+  and confirm. Files go to the Trash, so you can restore them; only caches and
+  build output (which rebuild themselves) are deleted outright.
+- **Sort**: previews moving a messy folder's files into Pictures, Music,
+  Videos, Documents and so on (or subfolders by type or month), then applies
+  it. **Undo** puts everything back.
+
+It never reads, moves or deletes keys and private settings (`.ssh`, `.gnupg`,
+`.env`, `*.pem`, `~/.config/pideck` and the like). You can also ask the
+assistant: "what's using my space?", "clean up my Pi", "sort my Downloads".
 
 **Cloud AI sign-in.** Run `ant auth login` on the Pi (browser sign-in to an
 Anthropic Console account, no key to copy), or put `ANTHROPIC_API_KEY=...` in

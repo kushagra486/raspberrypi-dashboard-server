@@ -10,7 +10,9 @@ something must carry the random token the launcher page was served with.
 """
 
 import hmac
+import json
 import os
+import queue
 import re
 import secrets
 import shutil
@@ -18,9 +20,9 @@ import subprocess
 import threading
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, render_template, request
+from flask import Flask, Response, abort, jsonify, render_template, request
 
-from . import agent, apps, tools
+from . import agent, apps, events, models, storage, tools, voice
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -164,6 +166,9 @@ def _clean_settings(data):
         for key in ("cloud_model", "local_model"):
             if isinstance(ai.get(key), str) and re.match(r"^[\w.:/-]{1,80}$", ai[key]):
                 clean[key] = ai[key]
+        if isinstance(ai.get("roles"), dict):
+            clean["roles"] = {r: m for r, m in ai["roles"].items()
+                              if r in models.ROLES and r != "assistant" and isinstance(m, str) and models.MODEL_RE.match(m)}
         url = ai.get("ollama_url")
         if isinstance(url, str) and re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?/?$", url):
             clean["ollama_url"] = url.rstrip("/")
@@ -178,6 +183,24 @@ def _clean_settings(data):
             if isinstance(pin, int) and pin in tools.GPIO_PINS and isinstance(name, str) and name:
                 clean.append({"name": name[:40], "pin": pin, "icon": str(dev.get("icon") or "🔌")[:4]})
         out["gpio_devices"] = clean
+    v = data.get("voice")
+    if isinstance(v, dict):
+        clean = {}
+        if isinstance(v.get("enabled"), bool):
+            clean["enabled"] = v["enabled"]
+        if v.get("wake_engine") in ("openwakeword", "vosk"):
+            clean["wake_engine"] = v["wake_engine"]
+        if v.get("stt") in ("vosk", "whisper"):
+            clean["stt"] = v["stt"]
+        if v.get("whisper_model") in ("tiny.en", "base.en", "small.en"):
+            clean["whisper_model"] = v["whisper_model"]
+        for key, pattern in (("wake_word", r"^[a-z0-9_]{1,40}$"), ("wake_phrase", r"^[a-z ]{2,40}$"),
+                             ("mic", r"^[\w:,=.-]{1,80}$")):
+            if isinstance(v.get(key), str) and re.match(pattern, v[key]):
+                clean[key] = v[key]
+        if isinstance(v.get("sensitivity"), (int, float)) and 0.1 <= v["sensitivity"] <= 0.95:
+            clean["sensitivity"] = float(v["sensitivity"])
+        out["voice"] = clean
     if isinstance(data.get("keep_desktop_panel"), bool):
         out["keep_desktop_panel"] = data["keep_desktop_panel"]
     return out
@@ -212,6 +235,139 @@ def agent_approve():
         abort(400)
     session = agent.get_session(data.get("session"))
     return jsonify(session.resolve({str(k): v is True for k, v in decisions.items()}))
+
+
+# -- live events (voice) -----------------------------------------------
+
+@app.route("/api/events")
+def event_stream():
+    q = events.subscribe()
+
+    def stream():
+        try:
+            yield "retry: 3000\n\n"
+            while True:
+                try:
+                    event = q.get(timeout=15)
+                    yield f"data: {json.dumps(event)}\n\n"
+                except queue.Empty:
+                    yield ": keep-alive\n\n"
+        finally:
+            events.unsubscribe(q)
+
+    return Response(stream(), mimetype="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.route("/api/voice", methods=["GET", "POST"])
+def voice_state():
+    if request.method == "POST":
+        on = bool(body().get("enabled"))
+        try:
+            voice.manager.start(wake=True) if on else voice.manager.stop()
+        except RuntimeError as exc:
+            return jsonify({"ok": False, "message": str(exc), **voice.manager.status()}), 400
+    return jsonify(voice.manager.status())
+
+
+@app.post("/api/voice/listen")
+def voice_listen():
+    try:
+        return jsonify(voice.manager.listen_now())
+    except RuntimeError as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.post("/api/voice/pause")
+def voice_pause():
+    voice.manager.pause(bool(body().get("paused")))
+    return jsonify({"ok": True})
+
+
+# -- storage -------------------------------------------------------------
+
+def _storage_call(fn, *args):
+    try:
+        return jsonify(fn(*args))
+    except (ValueError, RuntimeError, OSError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.route("/api/storage/drives")
+def storage_drives():
+    return jsonify(storage.drives())
+
+
+@app.post("/api/storage/mount")
+def storage_mount():
+    data = body()
+    return _storage_call(lambda: {"ok": True, "message": storage.mount(str(data.get("device")), bool(data.get("unmount")))})
+
+
+@app.route("/api/storage/scan", methods=["GET", "POST"])
+def storage_scan():
+    if request.method == "POST":
+        return _storage_call(storage.scanner.start, body().get("path") or None)
+    return jsonify(storage.scanner.status())
+
+
+@app.route("/api/storage/summary")
+def storage_summary():
+    return jsonify({**storage.summary(), "system": storage.system_usage(), "software": storage.packages(20)})
+
+
+@app.route("/api/storage/findings")
+def storage_findings():
+    return jsonify(storage.findings())
+
+
+@app.post("/api/storage/clean")
+def storage_clean():
+    ids = body().get("ids")
+    if not isinstance(ids, list):
+        abort(400)
+    freed, done, errors = storage.clean([str(i) for i in ids])
+    return jsonify({"freed": freed, "done": done, "errors": errors})
+
+
+@app.post("/api/storage/organize")
+def storage_organize():
+    data = body()
+    mode = data.get("mode") if data.get("mode") in ("library", "subfolders") else "library"
+    return _storage_call(storage.organize_plan, data.get("path") or str(storage.HOME / "Downloads"), mode)
+
+
+@app.post("/api/storage/organize/apply")
+def storage_organize_apply():
+    return _storage_call(lambda: {"moved": len(storage.apply_plan(str(body().get("plan"))))})
+
+
+@app.post("/api/storage/organize/undo")
+def storage_organize_undo():
+    return _storage_call(lambda: {"restored": storage.undo_last()})
+
+
+# -- local models --------------------------------------------------------
+
+@app.route("/api/models")
+def models_overview():
+    return jsonify(models.overview())
+
+
+@app.post("/api/models/pull")
+def models_pull():
+    return _storage_call(lambda: models.pull(str(body().get("name"))) or {"ok": True})
+
+
+@app.post("/api/models/delete")
+def models_delete():
+    name = str(body().get("name"))
+    if not models.MODEL_RE.match(name):
+        abort(400)
+    try:
+        models.delete(name)
+    except OSError as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+    return jsonify({"ok": True})
 
 
 # -- voice ---------------------------------------------------------------
@@ -249,6 +405,11 @@ def gpio_set(pin):
 
 def main():
     load_env_file()
+    if load_settings()["voice"]["enabled"]:
+        try:
+            voice.manager.start(wake=True)
+        except RuntimeError as exc:
+            print(f"Voice not started: {exc}")
     app.run(host=HOST, port=PORT, threaded=True)
 
 
