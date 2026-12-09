@@ -77,7 +77,14 @@ python3 -m venv "$DATA/venv"
 
 if [ "$WANT_VOICE" -eq 1 ]; then
   step "Installing offline voice input"
-  "$DATA/venv/bin/pip" install -r "$REPO/requirements-voice.txt"
+  "$DATA/venv/bin/pip" install numpy "vosk>=0.3.45"
+  # openWakeWord pulls in tflite-runtime, which has no build for newer Pythons
+  # (Debian 13 has 3.13). PiDeck runs it on ONNX, so install it without that.
+  if ! "$DATA/venv/bin/pip" install "openwakeword>=0.6"; then
+    "$DATA/venv/bin/pip" install onnxruntime tqdm scipy scikit-learn requests \
+      && "$DATA/venv/bin/pip" install --no-deps "openwakeword>=0.6" \
+      || echo "  (openWakeWord not installed; use the Vosk wake phrase in Customize > Voice)"
+  fi
   "$DATA/venv/bin/python" -c 'import openwakeword.utils as u; u.download_models()' \
     || echo "  (couldn't download wake-word models; the Vosk wake phrase still works)"
   if [ ! -d "$DATA/vosk-model" ]; then
@@ -98,6 +105,15 @@ if [ "$WANT_OLLAMA" -eq 1 ]; then
   if ! command -v ollama >/dev/null; then
     curl -fsSL https://ollama.com/install.sh | sh
   fi
+  # On Pis with little memory, keep one model loaded and free it soon after use.
+  if [ "$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)" -lt 6 ] && [ -d /etc/systemd/system ]; then
+    sudo mkdir -p /etc/systemd/system/ollama.service.d
+    printf '[Service]\nEnvironment=OLLAMA_KEEP_ALIVE=2m\nEnvironment=OLLAMA_MAX_LOADED_MODELS=1\nEnvironment=OLLAMA_NUM_PARALLEL=1\n' \
+      | sudo tee /etc/systemd/system/ollama.service.d/pideck.conf >/dev/null
+    sudo systemctl daemon-reload
+    sudo systemctl restart ollama 2>/dev/null || true
+  fi
+  for _ in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
   if [ "$WANT_MODELS" -eq 1 ]; then
     (cd "$REPO" && "$DATA/venv/bin/python" -m pideck.models setup)
   else
