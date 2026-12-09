@@ -21,8 +21,8 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
-from . import (agent, appindex, apps, control, events, github, models, phone, reminders, speech, storage,
-               syssettings, tools, voice)
+from . import (agent, appindex, apps, control, desktop, events, github, models, phone, reminders, speech,
+               storage, syssettings, tools, voice)
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -532,6 +532,18 @@ def desktop_overview():
     out["reminders"] = reminders.upcoming()
     out["tools"] = control.tool_status()
     return jsonify(out)
+
+
+@app.post("/api/power")
+def power_do():
+    # A button the user pressed (and confirmed) on the launcher itself.
+    action = body().get("action")
+    if action not in ("reboot", "poweroff", "suspend", "logout"):
+        return jsonify({"ok": False, "message": "Unknown action."}), 400
+    try:
+        return jsonify({"ok": True, "message": desktop.power(action)})
+    except (RuntimeError, OSError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 500
 
 
 @app.post("/api/windows")

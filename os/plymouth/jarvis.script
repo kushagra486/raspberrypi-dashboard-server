@@ -1,0 +1,27 @@
+# JARVIS OS boot splash: the logo, centred and scaled to fit, with a slowly
+# pulsing glow and boot messages along the bottom.
+screen_width = Window.GetWidth();
+screen_height = Window.GetHeight();
+Window.SetBackgroundTopColor(0.01, 0.03, 0.06);
+Window.SetBackgroundBottomColor(0.01, 0.03, 0.06);
+
+logo = Image("splash.png");
+scale = Math.Min(screen_width / logo.GetWidth(), screen_height / logo.GetHeight());
+if (scale > 1) scale = 1;
+logo = logo.Scale(logo.GetWidth() * scale, logo.GetHeight() * scale);
+logo_sprite = Sprite(logo);
+logo_sprite.SetPosition((screen_width - logo.GetWidth()) / 2, (screen_height - logo.GetHeight()) / 2, 0);
+
+tick = 0;
+fun refresh_callback () {
+  tick++;
+  logo_sprite.SetOpacity(0.8 + 0.2 * Math.Sin(tick / 25));
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+message_sprite = Sprite();
+message_sprite.SetPosition(screen_width * 0.1, screen_height * 0.92, 10);
+fun message_callback (text) {
+  message_sprite.SetImage(Image.Text(text, 0.95, 0.75, 0.25));
+}
+Plymouth.SetUpdateStatusFunction(message_callback);

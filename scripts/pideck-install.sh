@@ -138,37 +138,41 @@ if [ "$WANT_OLLAMA" -eq 1 ]; then
   fi
 fi
 
-step "Starting PiDeck with the desktop"
-mkdir -p "$CONF/labwc" "$CONF/pideck"
-# Back up a real (non-empty, not ours) autostart once. An empty one would hide
-# the system desktop's own startup lines, so the system file is used instead.
-if [ -s "$AUTOSTART" ] && [ ! -f "$AUTOSTART.pideck-backup" ] && ! grep -q "$MARK" "$AUTOSTART"; then
-  cp "$AUTOSTART" "$AUTOSTART.pideck-backup"
-fi
-[ -f "$AUTOSTART.pideck-backup" ] && [ ! -s "$AUTOSTART.pideck-backup" ] && rm "$AUTOSTART.pideck-backup"
-if [ -s "$AUTOSTART.pideck-backup" ]; then
-  base="$AUTOSTART.pideck-backup"
-elif [ -f "$SYSTEM_AUTOSTART" ]; then
-  base="$SYSTEM_AUTOSTART"
+if [ -f "$CONF/jarvis-os/labwc/autostart" ]; then
+  step "JARVIS OS is installed: PiDeck runs in its own session, the classic desktop stays stock"
 else
-  base=/dev/null
+  step "Starting PiDeck with the desktop"
+  mkdir -p "$CONF/labwc" "$CONF/pideck"
+  # Back up a real (non-empty, not ours) autostart once. An empty one would hide
+  # the system desktop's own startup lines, so the system file is used instead.
+  if [ -s "$AUTOSTART" ] && [ ! -f "$AUTOSTART.pideck-backup" ] && ! grep -q "$MARK" "$AUTOSTART"; then
+    cp "$AUTOSTART" "$AUTOSTART.pideck-backup"
+  fi
+  [ -f "$AUTOSTART.pideck-backup" ] && [ ! -s "$AUTOSTART.pideck-backup" ] && rm "$AUTOSTART.pideck-backup"
+  if [ -s "$AUTOSTART.pideck-backup" ]; then
+    base="$AUTOSTART.pideck-backup"
+  elif [ -f "$SYSTEM_AUTOSTART" ]; then
+    base="$SYSTEM_AUTOSTART"
+  else
+    base=/dev/null
+  fi
+  {
+    echo "$MARK: the stock desktop icons and taskbar are replaced by the launcher."
+    echo "$MARK: run scripts/pideck-uninstall.sh to restore them."
+    while IFS= read -r line; do
+      case "$line" in
+        *"$MARK"*|*pideck-session.sh*) continue ;;
+        *pcmanfm-pi*|*pcmanfm*--desktop*) echo "# $line  $MARK" ;;
+        *wf-panel-pi*) if [ "$KEEP_PANEL" -eq 1 ]; then echo "$line"; else echo "# $line  $MARK"; fi ;;
+        *) echo "$line" ;;
+      esac
+    done <"$base"
+    echo "$REPO/scripts/pideck-session.sh &  $MARK"
+  } >"$AUTOSTART.new"
+  mv "$AUTOSTART.new" "$AUTOSTART"
 fi
-{
-  echo "$MARK: the stock desktop icons and taskbar are replaced by the launcher."
-  echo "$MARK: run scripts/pideck-uninstall.sh to restore them."
-  while IFS= read -r line; do
-    case "$line" in
-      *"$MARK"*|*pideck-session.sh*) continue ;;
-      *pcmanfm-pi*|*pcmanfm*--desktop*) echo "# $line  $MARK" ;;
-      *wf-panel-pi*) if [ "$KEEP_PANEL" -eq 1 ]; then echo "$line"; else echo "# $line  $MARK"; fi ;;
-      *) echo "$line" ;;
-    esac
-  done <"$base"
-  echo "$REPO/scripts/pideck-session.sh &  $MARK"
-} >"$AUTOSTART.new"
-mv "$AUTOSTART.new" "$AUTOSTART"
 chmod +x "$REPO/scripts/pideck-session.sh" "$REPO/scripts/pideck-open.sh"
-mkdir -p "$HOME/.local/share/applications"
+mkdir -p "$CONF/pideck" "$HOME/.local/share/applications"
 cat >"$HOME/.local/share/applications/pideck.desktop" <<DESK
 [Desktop Entry]
 Type=Application

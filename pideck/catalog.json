@@ -60,5 +60,6 @@
   {"id": "storage", "name": "Storage", "icon": "🗄️", "mode": "system", "builtin": "storage"},
   {"id": "phone", "name": "Phone", "icon": "📱", "mode": "system", "builtin": "phone"},
   {"id": "desktop", "name": "Classic desktop", "icon": "🖥️", "mode": "system", "builtin": "desktop"},
-  {"id": "customize", "name": "Customize", "icon": "🎨", "mode": "system", "builtin": "customize"}
+  {"id": "customize", "name": "Customize", "icon": "🎨", "mode": "system", "builtin": "customize"},
+  {"id": "power", "name": "Power", "icon": "⚡", "mode": "system", "builtin": "power"}
 ]

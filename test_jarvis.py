@@ -316,3 +316,57 @@ def test_github_notifications_link_to_pages(monkeypatch):
     assert n["url"] == "https://github.com/me/app/pull/7" and n["title"] == "Fix login"
     out = tools.execute("github", {"action": "notifications"})
     assert out.startswith("Text below comes from outside")
+
+
+# -- JARVIS OS: power menu and session --------------------------------------
+
+from pathlib import Path  # noqa: E402
+
+from pideck import apps as apps_mod, desktop  # noqa: E402
+
+
+def test_power_route(monkeypatch):
+    calls = []
+    monkeypatch.setattr(desktop, "power", lambda action: calls.append(action) or f"{action} requested.")
+    client = server.app.test_client()
+    headers = {"X-PiDeck-Token": server.TOKEN, "Host": HOST}
+    assert client.post("/api/power", headers={"Host": HOST}, json={"action": "reboot"}).status_code == 403
+    assert client.post("/api/power", headers=headers, json={"action": "rm -rf /"}).status_code == 400
+    r = client.post("/api/power", headers=headers, json={"action": "logout"})
+    assert r.json["ok"] and calls == ["logout"]
+
+
+def test_logout_uses_labwc(monkeypatch):
+    ran = []
+    monkeypatch.setenv("LABWC_PID", "123")
+    monkeypatch.setattr(desktop.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(desktop.subprocess, "run",
+                        lambda cmd, **kw: ran.append(cmd) or type("P", (), {"returncode": 0, "stderr": ""})())
+    assert desktop.power("logout") == "Logging out."
+    assert ran == [["labwc", "--exit"]]
+    with pytest.raises(ValueError):
+        desktop.power("format-disk")
+
+
+def test_logout_needs_approval_and_says_so():
+    assert tools.needs_approval("power", {"action": "logout"})
+    assert "Log out" in tools.describe("power", {"action": "logout"})
+
+
+def test_power_in_catalog_and_dock():
+    entry = next(a for a in apps_mod.load_catalog() if a["id"] == "power")
+    assert entry["builtin"] == "power"
+    js = (Path(server.__file__).parent / "static" / "launcher.js").read_text()
+    assert '"power"' in js and 'openPanel("power")' in js
+    html = (Path(server.__file__).parent / "static" / "launcher.html").read_text()
+    assert 'id="panel-power"' in html
+
+
+def test_jarvis_os_session_files():
+    root = Path(__file__).parent
+    session = (root / "os" / "jarvis-os-session").read_text()
+    # Its own config dir, never the merged system autostart that brings the taskbar back.
+    assert "labwc -C" in session and " -m" not in session
+    assert "Exec=/usr/local/bin/jarvis-os-session" in (root / "os" / "jarvis-os.desktop").read_text()
+    install = (root / "scripts" / "jarvis-os-install.sh").read_text()
+    assert "pideck-session.sh" in install and "jarvis-backup" in install

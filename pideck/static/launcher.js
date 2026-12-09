@@ -289,7 +289,7 @@ function renderDock() {
   const apps = visibleApps();
   const favs = state.settings.favorites.map((id) => apps.find((a) => a.id === id)).filter(Boolean);
   const item = (icon, label, onclick) => el("button", { onclick, "aria-label": label }, icon, el("span", { class: "tip" }, label));
-  const extras = ["allapps", "github", "storage", "phone", "customize", "desktop"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
+  const extras = ["allapps", "github", "storage", "phone", "customize", "desktop", "power"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
     .filter((a) => !favs.includes(a));
   document.getElementById("dock").replaceChildren(
     ...favs.map((a) => item(a.icon, a.name, () => openApp(a))),
@@ -308,6 +308,7 @@ async function openApp(app) {
   if (app.builtin === "storage") return openPanel("storage");
   if (app.builtin === "phone") return openPanel("phone");
   if (app.builtin === "allapps") return openPanel("allapps");
+  if (app.builtin === "power") return openPanel("power");
   if (!app.installed) {
     if (!app.package) return toast(app.note || `${app.name} isn't installed.`);
     if (!confirm(`${app.name} isn't installed. Install the "${app.package}" package now? This can take a few minutes.`)) return;
@@ -1288,3 +1289,24 @@ async function loadApps() {
   setInterval(() => refreshPhoneChip(), 60000);
   document.querySelector(".tile, .dock button")?.focus();
 })();
+
+// ---------- power ----------
+
+const POWER_ASK = {
+  reboot: "Restart the Pi now?",
+  poweroff: "Shut down the Pi now?",
+  suspend: "Put the Pi to sleep?",
+  logout: "Log out to the login screen? Open apps will close.",
+};
+
+document.getElementById("panel-power").addEventListener("click", async (e) => {
+  const action = e.target.closest("[data-power]")?.dataset.power;
+  if (!action) return;
+  if (action === "desktop") {
+    closePanels();
+    return openApp(state.apps.find((a) => a.id === "desktop"));
+  }
+  if (!confirm(POWER_ASK[action])) return;
+  const r = await api("/api/power", { method: "POST", body: { action } });
+  toast(r.message);
+});

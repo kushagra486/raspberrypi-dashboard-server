@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=JARVIS OS
+Comment=The JARVIS shell on its own, without the Pi desktop
+Exec=/usr/local/bin/jarvis-os-session

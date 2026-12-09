@@ -87,12 +87,26 @@ def kill_process(pid):
 
 
 def power(action):
+    if action == "logout":
+        return logout()
     if action not in ("reboot", "poweroff", "suspend"):
-        raise ValueError("action must be reboot, poweroff or suspend")
+        raise ValueError("action must be reboot, poweroff, suspend or logout")
     proc = subprocess.run(["systemctl", action], capture_output=True, text=True)
     if proc.returncode:
         proc = subprocess.run(["sudo", "-n", "systemctl", action], capture_output=True, text=True)
     return f"{action} requested." if proc.returncode == 0 else (proc.stderr.strip() or f"{action} failed")
+
+
+def logout():
+    """End the desktop session and go back to the login screen."""
+    if os.environ.get("LABWC_PID") and shutil.which("labwc"):
+        cmd = ["labwc", "--exit"]
+    elif os.environ.get("XDG_SESSION_ID"):
+        cmd = ["loginctl", "terminate-session", os.environ["XDG_SESSION_ID"]]
+    else:
+        raise RuntimeError("Can't tell which desktop session to end.")
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    return "Logging out." if proc.returncode == 0 else (proc.stderr.strip() or "Log out failed")
 
 
 def type_text(text):

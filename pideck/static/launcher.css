@@ -413,3 +413,7 @@ code { font-family: var(--mono); color: var(--accent); }
   border-radius: 6px; box-shadow: 0 0 30px color-mix(in srgb, var(--warn) 50%, transparent); font-size: 1.05rem; }
 .reminder-banner button { margin-left: 14px; }
 .tile img.logo { width: calc(var(--tile) * 0.42); height: calc(var(--tile) * 0.42); object-fit: contain; }
+
+.power-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
+.power-grid button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; font-size: 28px; }
+.power-grid button span { font-size: 14px; }

@@ -144,8 +144,8 @@ TOOLS = [
     },
     {
         "name": "power",
-        "description": "Reboot, power off or suspend the Pi. Needs the user's approval.",
-        "input_schema": _obj({"action": {"type": "string", "enum": ["reboot", "poweroff", "suspend"]}}, ["action"]),
+        "description": "Reboot, power off, suspend the Pi, or log out to the login screen. Needs the user's approval.",
+        "input_schema": _obj({"action": {"type": "string", "enum": ["reboot", "poweroff", "suspend", "logout"]}}, ["action"]),
     },
     {
         "name": "wifi_status",
@@ -491,6 +491,8 @@ def describe(name, args):
     if name == "kill_process":
         return f"Stop process {args.get('pid')}"
     if name == "power":
+        if args.get("action") == "logout":
+            return "Log out of the desktop (open apps close)"
         return f"systemctl {args.get('action')}"
     if name == "window_action":
         return f"Close the window: {args.get('window')}"
