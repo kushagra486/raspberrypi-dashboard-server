@@ -73,6 +73,24 @@ def cloud_ready():
     return cloud_credentials_present() or any(providers.has_key(p) for p in providers.PROVIDERS)
 
 
+def model_list():
+    """Every model JARVIS can route to, for the AI Router page and the phone. Names only, never keys."""
+    ai = load_settings()["ai"]
+    out = []
+    for pid, p in providers.PROVIDERS.items():
+        out.append({
+            "id": pid, "name": p["name"], "model": (ai.get("provider_models") or {}).get(pid)
+            or p.get("model") or providers._models.get(pid) or "picked automatically",
+            "ready": providers.has_key(pid), "resting": providers.cooling_down(pid),
+            "best_for": [router.TASKS[t] for t, order in router.PREFER.items() if order[0] == pid],
+        })
+    out.append({"id": "claude", "name": "Claude", "model": ai.get("cloud_model"),
+                "ready": cloud_ready(), "resting": False, "best_for": []})
+    out.append({"id": "local", "name": "Local (Ollama)", "model": ai.get("local_model"),
+                "ready": True, "resting": False, "best_for": ["Offline fallback"]})
+    return out
+
+
 def cloud_credentials_present():
     if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
         return True

@@ -215,6 +215,8 @@ def test_phone_status_and_control(monkeypatch):
     dash = reply["dashboard"]
     assert code == 200 and dash["control"] is False and dash["throttled_now"] is False
     assert "percent" in dash["memory"] and "routes" in dash["ai"]
+    names = {m["id"]: m for m in dash["ai"]["models"]}
+    assert {"nvidia", "cloudflare", "local"} <= set(names) and "key" not in str(names).lower()
 
     # Control is refused until it is switched on in PiDeck.
     code, reply = _send(port, "/phone/control", {"action": "ram_boost"}, key=key)

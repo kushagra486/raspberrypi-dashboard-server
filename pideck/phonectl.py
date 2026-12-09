@@ -63,7 +63,7 @@ def dashboard():
                           "log_errors": (f.get("log_errors") or {}).get("total", 0)}
     ai = load_settings()["ai"]
     out["ai"] = {"mode": ai.get("backend"), "routing": ai.get("routing", "task"),
-                 "current": router.current(), "routes": router.recent(8)}
+                 "current": router.current(), "routes": router.recent(8), "models": agent.model_list()}
     return out
 
 

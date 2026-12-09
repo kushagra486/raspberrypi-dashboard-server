@@ -592,20 +592,8 @@ def ai_test():
 def ai_routes():
     """The AI router: models in use, which question went where, who is answering now."""
     ai = load_settings()["ai"]
-    models_list = []
-    for pid, p in providers.PROVIDERS.items():
-        models_list.append({
-            "id": pid, "name": p["name"], "model": (ai.get("provider_models") or {}).get(pid)
-            or p.get("model") or providers._models.get(pid) or "picked automatically",
-            "ready": providers.has_key(pid), "resting": providers.cooling_down(pid),
-            "best_for": [router.TASKS[t] for t, order in router.PREFER.items() if order[0] == pid],
-        })
-    models_list.append({"id": "claude", "name": "Claude", "model": ai.get("cloud_model"),
-                        "ready": agent.cloud_ready(), "resting": False, "best_for": []})
-    models_list.append({"id": "local", "name": "Local (Ollama)", "model": ai.get("local_model"),
-                        "ready": True, "resting": False, "best_for": ["Offline fallback"]})
     return jsonify({"routing": ai.get("routing", "task"), "mode": ai.get("backend"),
-                    "tasks": router.TASKS, "models": models_list,
+                    "tasks": router.TASKS, "models": agent.model_list(),
                     "current": router.current(), "routes": router.recent()})
 
 
