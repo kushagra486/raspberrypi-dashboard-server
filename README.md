@@ -42,6 +42,24 @@ sudo systemctl enable --now pi-dashboard
 systemctl status pi-dashboard
 ```
 
+## Update and clean up the Pi
+
+`scripts/pi-maintain.sh` updates everything (packages, kernel, firmware and,
+on a Pi 4/5, the bootloader) and clears out what isn't needed. It only shows
+what it would do until you add `--apply`.
+
+```bash
+sudo ./scripts/pi-maintain.sh                    # preview, changes nothing
+sudo ./scripts/pi-maintain.sh --apply            # update + clean up
+sudo ./scripts/pi-maintain.sh --apply --extras   # also remove bundled desktop apps
+sudo ./scripts/pi-maintain.sh --apply --headless # also boot to console, not desktop
+```
+
+Cleanup covers unused packages and old kernels, the apt download cache, system
+logs beyond the newest 100 MB, and thumbnail and pip caches. `--extras` removes
+apps such as LibreOffice, Wolfram, Scratch, Sonic Pi and Thonny if they're
+installed. It never runs `rpi-update`, which installs beta firmware.
+
 ## Security note
 
 There's no authentication. Anyone who can reach the port can see your Pi's
