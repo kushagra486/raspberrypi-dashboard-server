@@ -22,7 +22,7 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, render_template, request
 
-from . import agent, apps, events, models, storage, tools, voice
+from . import agent, apps, events, models, phone, storage, tools, voice
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -33,6 +33,7 @@ PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]{1,60}$")
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 app = Flask(__name__, static_folder="static", template_folder="static")
+app.json.sort_keys = False  # keep the order the phone sent its status in
 
 
 def load_env_file(path=CONFIG_DIR / "env"):
@@ -201,6 +202,14 @@ def _clean_settings(data):
         if isinstance(v.get("sensitivity"), (int, float)) and 0.1 <= v["sensitivity"] <= 0.95:
             clean["sensitivity"] = float(v["sensitivity"])
         out["voice"] = clean
+    ph = data.get("phone")
+    if isinstance(ph, dict):
+        clean = {}
+        if isinstance(ph.get("bridge"), bool):
+            clean["bridge"] = ph["bridge"]
+        if isinstance(ph.get("port"), int) and 1024 < ph["port"] < 65536 and ph["port"] != PORT:
+            clean["port"] = ph["port"]
+        out["phone"] = clean
     if isinstance(data.get("keep_desktop_panel"), bool):
         out["keep_desktop_panel"] = data["keep_desktop_panel"]
     return out
@@ -348,6 +357,49 @@ def storage_organize_undo():
 
 # -- local models --------------------------------------------------------
 
+# -- phone ---------------------------------------------------------------
+
+@app.route("/api/phone")
+def phone_overview():
+    return jsonify(phone.overview(details=request.args.get("quick") != "1"))
+
+
+@app.post("/api/phone/kde")
+def phone_kde():
+    data = body()
+    try:
+        return jsonify({"ok": True, "message": phone.kde_action(data.get("device"), data.get("action"), data.get("url"))})
+    except (ValueError, RuntimeError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.post("/api/phone/bridge")
+def phone_bridge():
+    on = bool(body().get("enabled"))
+    port = load_settings()["phone"]["port"]
+    try:
+        state = phone.bridge.start(port) if on else phone.bridge.stop()
+    except RuntimeError as exc:
+        return jsonify({"ok": False, "message": str(exc), **phone.bridge.status()}), 400
+    save_settings({"phone": {"bridge": on}})
+    return jsonify({"ok": True, **state})
+
+
+@app.post("/api/phone/bridge/key")
+def phone_bridge_key():
+    key = phone.bridge.rekey() if body().get("rotate") else phone.bridge_key()
+    return jsonify({"key": key})
+
+
+@app.post("/api/phone/forget")
+def phone_forget():
+    device = body().get("device")
+    if not isinstance(device, str):
+        abort(400)
+    phone.forget(device)
+    return jsonify({"ok": True})
+
+
 @app.route("/api/models")
 def models_overview():
     return jsonify(models.overview())
@@ -410,6 +462,12 @@ def main():
             voice.manager.start(wake=True)
         except RuntimeError as exc:
             print(f"Voice not started: {exc}")
+    ph = load_settings()["phone"]
+    if ph["bridge"]:
+        try:
+            phone.bridge.start(ph["port"])
+        except RuntimeError as exc:
+            print(f"Phone bridge not started: {exc}")
     app.run(host=HOST, port=PORT, threaded=True)
 
 

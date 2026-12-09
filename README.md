@@ -104,6 +104,7 @@ Install flags:
 | `--models` | Ollama plus the local models that fit your Pi's memory |
 | `--voice` | Wake word and offline speech recognition (openWakeWord + Vosk) |
 | `--whisper` | faster-whisper, for more accurate (slower) speech recognition |
+| `--phone` | KDE Connect, to pair your Android phone |
 | `--keep-panel` | Keeps the stock taskbar |
 
 For everything: `scripts/pideck-install.sh --apps --models --voice`.
@@ -142,6 +143,30 @@ programs; type text into the focused window; check Wi-Fi; list and disable
 startup services; and reboot, shut down or suspend. Stopping a program,
 typing, power actions, disabling services, clean-ups and file moves always ask
 you to **Authorize** first.
+
+### Phone
+
+The **Phone** app (in the dock, and a 📱 battery chip in the top bar) shows your
+Android phone two ways. You can use either or both.
+
+- **NØVA**: on the Pi, open Phone and tick **Accept updates from my phone**,
+  then **Show key**. In the [NØVA app](https://github.com/kushagra486/andorid-ai-Standby-)
+  (v1.0.3 or later) open Settings → PiDeck and enter the address and key. While
+  NØVA is on screen it sends battery, Wi-Fi, music, weather, next event,
+  timers, reminders and which apps have notifications every minute
+  (notification text only if you turn that on). NØVA gets the Pi's
+  temperature, CPU, memory and disk back: ask it "how's the Pi?".
+- **KDE Connect**: install with `--phone`, install KDE Connect on the phone
+  (Play Store or F-Droid), and pair from the Phone panel. You get battery and
+  notifications, and can ping, ring (find) or send a link to the phone.
+- **Other apps**: Tasker, MacroDroid or HTTP Shortcuts can send the same JSON
+  to the bridge; the panel shows an example.
+
+The bridge listens on port 8766 on your home network only, needs the key,
+locks out a device after repeated wrong keys, and can only display what the
+phone sends: nothing on the Pi can be changed through it. **New key** cuts off
+phones using the old one. You can also ask the assistant "what's my phone's
+battery?" or "ring my phone".
 
 ### Storage
 

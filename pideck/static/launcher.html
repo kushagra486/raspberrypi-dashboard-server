@@ -26,6 +26,7 @@
       <span id="assistant-name">JARVIS</span>
       <span id="link-status" class="chip">STANDBY</span>
       <button id="voice-chip" class="chip voice-chip" title="Wake word on/off">VOICE OFF</button>
+      <button id="phone-chip" class="chip voice-chip" title="Phone" hidden></button>
     </div>
     <div class="topcenter">
       <div id="date" class="date"></div>
@@ -162,6 +163,46 @@
         <button id="st-apply" class="warn-btn" hidden>Move files</button>
         <button id="st-undo">Undo last sort</button>
       </div>
+    </section>
+  </aside>
+
+  <aside id="panel-phone" class="panel storage-panel" aria-label="Phone" hidden>
+    <header class="panel-head">
+      <h2>Phone</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+
+    <section class="st-section">
+      <h3>NØVA and other apps</h3>
+      <div id="ph-pushed"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>KDE Connect</h3>
+      <div id="ph-kde"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Phone bridge</h3>
+      <p class="hint">Lets NØVA (or Tasker, MacroDroid, HTTP Shortcuts) on your phone send its status to this Pi over your home network.
+        Only devices on your home network with the key can send, and they can only send status: nothing on the Pi can be changed this way.</p>
+      <label class="check"><input type="checkbox" id="ph-bridge"> Accept updates from my phone</label>
+      <div id="ph-bridge-info" hidden>
+        <p class="hint">In NØVA: <b>Settings → PiDeck</b>. Enter this address and key:</p>
+        <div id="ph-urls" class="mono"></div>
+        <div class="row">
+          <code id="ph-key" class="mono">••••••••</code>
+          <button id="ph-show-key" type="button">Show key</button>
+          <button id="ph-rekey" type="button" class="warn-btn">New key</button>
+        </div>
+        <details class="hint">
+          <summary>Other apps (Tasker, MacroDroid…)</summary>
+          <p>Send <code>POST</code> to the address with header <code>Authorization: Bearer &lt;key&gt;</code> and a JSON body such as
+          <code>{"device":"Phone","battery":80,"charging":true,"status":{"Wi-Fi":"Home"},"apps":[{"name":"Nova AI","detail":"running"}],"message":"hi"}</code>.
+          Every field is optional except one piece of status.</p>
+        </details>
+      </div>
+      <p id="ph-bridge-status" class="hint"></p>
     </section>
   </aside>
 

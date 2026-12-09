@@ -42,6 +42,10 @@ DEFAULTS = {
         "mic": "default",           # ALSA device, see `arecord -L`
         "sensitivity": 0.5,
     },
+    "phone": {
+        "bridge": False,            # accept status updates from your phone on the home network
+        "port": 8766,
+    },
     "gpio_devices": [
         # {"name": "Desk lamp", "pin": 17, "icon": "💡"}
     ],

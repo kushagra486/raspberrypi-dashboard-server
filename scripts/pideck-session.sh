@@ -15,6 +15,13 @@ echo "--- PiDeck session $(date)"
 PY="$DATA/venv/bin/python"
 [ -x "$PY" ] || PY=python3
 
+# KDE Connect's background service, if installed (phone battery, notifications).
+if command -v kdeconnect-cli >/dev/null && ! pgrep -u "$(id -u)" -x kdeconnectd >/dev/null; then
+  for d in /usr/lib/*/libexec /usr/libexec /usr/lib/libexec; do
+    if [ -x "$d/kdeconnectd" ]; then "$d/kdeconnectd" & break; fi
+  done
+fi
+
 cd "$REPO" || exit 1
 "$PY" -m pideck.server &
 SERVER=$!

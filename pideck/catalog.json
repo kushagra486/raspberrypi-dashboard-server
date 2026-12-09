@@ -50,6 +50,7 @@
   {"id": "settings", "name": "Pi settings", "icon": "⚙️", "mode": "system",
    "command": ["rp-prefapps"], "needs": "rp-prefapps"},
   {"id": "storage", "name": "Storage", "icon": "🗄️", "mode": "system", "builtin": "storage"},
+  {"id": "phone", "name": "Phone", "icon": "📱", "mode": "system", "builtin": "phone"},
   {"id": "desktop", "name": "Classic desktop", "icon": "🖥️", "mode": "system", "builtin": "desktop"},
   {"id": "customize", "name": "Customize", "icon": "🎨", "mode": "system", "builtin": "customize"}
 ]

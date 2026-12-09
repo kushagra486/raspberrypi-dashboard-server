@@ -260,7 +260,7 @@ function renderDock() {
   const apps = visibleApps();
   const favs = state.settings.favorites.map((id) => apps.find((a) => a.id === id)).filter(Boolean);
   const item = (icon, label, onclick) => el("button", { onclick, "aria-label": label }, icon, el("span", { class: "tip" }, label));
-  const extras = ["storage", "customize", "desktop"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
+  const extras = ["storage", "phone", "customize", "desktop"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
     .filter((a) => !favs.includes(a));
   document.getElementById("dock").replaceChildren(
     ...favs.map((a) => item(a.icon, a.name, () => openApp(a))),
@@ -275,6 +275,7 @@ async function openApp(app) {
   if (app.builtin === "stats") return sendChat("Give me a full status report on the Pi.");
   if (app.builtin === "customize") return openPanel("customize");
   if (app.builtin === "storage") return openPanel("storage");
+  if (app.builtin === "phone") return openPanel("phone");
   if (!app.installed) {
     if (!app.package) return toast(app.note || `${app.name} isn't installed.`);
     if (!confirm(`${app.name} isn't installed. Install the "${app.package}" package now? This can take a few minutes.`)) return;
@@ -297,6 +298,7 @@ function openPanel(name) {
   panel.hidden = false;
   if (name === "customize") fillCustomize();
   if (name === "storage") loadStorage();
+  if (name === "phone") loadPhone();
   panel.querySelector("input, select, button:not(.close)")?.focus();
 }
 
@@ -664,6 +666,7 @@ function connectEvents() {
     try { ev = JSON.parse(msg.data); } catch { return; }
     if (ev.type === "voice") showVoice(ev.state);
     else if (ev.type === "heard") { chime(false); sendChat(ev.text); }
+    else if (ev.type === "phone") { refreshPhoneChip(); if (!document.getElementById("panel-phone").hidden) loadPhone(); }
     else if (ev.type === "voice_error") { toast(ev.text); if (document.getElementById("core").classList.contains("listening")) setCore("idle"); }
   };
 }
@@ -732,6 +735,105 @@ function pollModels() {
     if (!Object.values(info.pulls).some((p) => !["done", "failed"].includes(p.status))) clearInterval(modelPoll);
   }, 2000);
 }
+
+// ---------- phone ----------
+
+const ago = (t) => {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+  return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
+};
+const battery = (p) => (p.battery == null ? "" : `🔋 ${p.battery}%${p.charging ? " ⚡" : ""}`);
+
+function noteRows(list) {
+  return (list || []).slice(0, 8).map((n) => el("div", { class: "note" }, el("b", {}, n.app || "App"), " ", n.title || "", n.text ? ` · ${n.text}` : ""));
+}
+
+function pushedCard(p) {
+  const status = Object.entries(p.status || {});
+  return el("div", { class: "phone-card" },
+    el("div", { class: "top" }, el("strong", {}, p.device), el("span", { class: "meta" }, `${battery(p)}  ${ago(p.received)}`)),
+    p.message ? el("p", {}, p.message) : null,
+    status.length ? el("dl", { class: "kv" }, ...status.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])) : null,
+    (p.apps || []).length ? el("dl", { class: "kv" }, ...p.apps.slice(0, 20).flatMap((a) => [
+      el("dt", {}, a.name), el("dd", {}, [a.detail, a.minutes != null ? `${a.minutes} min` : ""].filter(Boolean).join(" · ") || "—")])) : null,
+    ...noteRows(p.notifications),
+    el("div", { class: "row" }, el("button", { type: "button", onclick: async () => {
+      await api("/api/phone/forget", { method: "POST", body: { device: p.device } });
+      loadPhone();
+    } }, "Forget")));
+}
+
+async function kdeAction(device, action) {
+  let url;
+  if (action === "share") {
+    url = prompt("Link to send to the phone (http or https):");
+    if (!url) return;
+  }
+  const r = await api("/api/phone/kde", { method: "POST", body: { device, action, url } });
+  toast(r.message);
+}
+
+function kdeCard(d) {
+  const state = !d.paired ? "not paired" : d.reachable ? "connected" : "offline";
+  const btn = (label, action) => el("button", { type: "button", onclick: () => kdeAction(d.id, action) }, label);
+  return el("div", { class: "phone-card" },
+    el("div", { class: "top" }, el("strong", {}, d.name), el("span", { class: "meta" }, `${battery(d)}  ${state}`)),
+    ...noteRows(d.notifications),
+    el("div", { class: "row" }, ...(d.paired
+      ? (d.reachable ? [btn("Ping", "ping"), btn("Ring (find it)", "ring"), btn("Send link", "share")] : [])
+      : [btn("Pair", "pair")])));
+}
+
+let phoneInfo = null;
+async function loadPhone() {
+  phoneInfo = await api("/api/phone");
+  const pushed = phoneInfo.pushed || [];
+  document.getElementById("ph-pushed").replaceChildren(...(pushed.length ? pushed.map(pushedCard)
+    : [el("p", { class: "hint" }, "Nothing received yet. Turn on the phone bridge below, then link NØVA to it.")]));
+  const kde = phoneInfo.kde || {};
+  document.getElementById("ph-kde").replaceChildren(...(!kde.installed
+    ? [el("p", { class: "hint" }, "KDE Connect isn't installed. Run scripts/pideck-install.sh --phone, then install KDE Connect on the phone (Play Store or F-Droid) and pair.")]
+    : kde.devices.length ? kde.devices.map(kdeCard)
+      : [el("p", { class: "hint" }, "No phones found. Open KDE Connect on the phone, on the same Wi-Fi, and it will appear here to pair.")]));
+  showBridge(phoneInfo.bridge);
+  refreshPhoneChip(phoneInfo);
+}
+
+function showBridge(b) {
+  document.getElementById("ph-bridge").checked = b.running;
+  document.getElementById("ph-bridge-info").hidden = !b.running;
+  document.getElementById("ph-urls").replaceChildren(...(b.urls.length ? b.urls.map((u) => el("div", {}, u))
+    : [el("div", {}, `Port ${b.port} (no network address found)`)]));
+  document.getElementById("ph-bridge-status").textContent = b.error || (b.running ? "Listening on your home network." : "Off.");
+  document.getElementById("ph-key").textContent = "••••••••";
+}
+
+document.getElementById("ph-bridge").addEventListener("change", async (e) => {
+  const r = await api("/api/phone/bridge", { method: "POST", body: { enabled: e.target.checked } });
+  if (!r.httpOk) toast(r.message);
+  showBridge(r);
+});
+
+document.getElementById("ph-show-key").addEventListener("click", async () => {
+  const r = await api("/api/phone/bridge/key", { method: "POST", body: {} });
+  document.getElementById("ph-key").textContent = r.key || "";
+});
+
+document.getElementById("ph-rekey").addEventListener("click", async () => {
+  if (!confirm("Make a new key? Phones using the old key stop updating until you enter the new one.")) return;
+  const r = await api("/api/phone/bridge/key", { method: "POST", body: { rotate: true } });
+  document.getElementById("ph-key").textContent = r.key || "";
+});
+
+async function refreshPhoneChip(info) {
+  info = info || await api("/api/phone?quick=1");
+  const all = [...(info.pushed || []), ...((info.kde || {}).devices || []).filter((d) => d.battery != null)];
+  const chip = document.getElementById("phone-chip");
+  const p = all.find((d) => d.battery != null) || all[0];
+  chip.hidden = !p;
+  if (p) chip.textContent = `📱 ${p.battery != null ? p.battery + "%" : ""}${p.charging ? "⚡" : ""}`;
+}
+document.getElementById("phone-chip").addEventListener("click", () => openPanel("phone"));
 
 // ---------- storage ----------
 
@@ -929,5 +1031,7 @@ async function loadApps() {
   requestAnimationFrame(pollGamepads);
   connectEvents();
   refreshVoice();
+  refreshPhoneChip();
+  setInterval(() => refreshPhoneChip(), 60000);
   document.querySelector(".tile, .dock button")?.focus();
 })();

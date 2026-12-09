@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import apps, desktop, models, storage
+from . import apps, desktop, models, phone, storage
 from .config import load_settings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -224,6 +224,24 @@ TOOLS = [
         "description": "The start of a text file (up to 4000 bytes). Key files and private settings are refused.",
         "input_schema": _obj({"path": {"type": "string"}}, ["path"]),
     },
+    # -- phone --
+    {
+        "name": "phone_status",
+        "description": (
+            "Status of the user's Android phone(s): battery, notifications (KDE Connect), and what the NØVA app "
+            "last reported (Wi-Fi, music, weather, next event, timers, reminders, notifications)."
+        ),
+        "input_schema": _obj(),
+    },
+    {
+        "name": "phone_action",
+        "description": "Ping or ring (find) a phone paired with KDE Connect, or send it a link. Needs the device id from phone_status.",
+        "input_schema": _obj({
+            "device": {"type": "string"},
+            "action": {"type": "string", "enum": ["ping", "ring", "share"]},
+            "url": {"type": "string", "description": "For share: an http(s) link."},
+        }, ["device", "action"]),
+    },
     # -- local models --
     {
         "name": "ask_local_model",
@@ -430,6 +448,10 @@ def execute(name, args):
         return storage.folder_digest(args["path"])[:OUTPUT_LIMIT]
     if name == "read_file":
         return json.dumps(storage.peek(args["path"]))
+    if name == "phone_status":
+        return phone.summary_text()[:OUTPUT_LIMIT]
+    if name == "phone_action":
+        return phone.kde_action(args["device"], args["action"], args.get("url"))
     if name == "ask_local_model":
         return models.ask(args["role"], args["prompt"])[:OUTPUT_LIMIT]
     raise AssertionError(name)

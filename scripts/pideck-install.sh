@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install PiDeck, the full-screen launcher, on Raspberry Pi OS (Bookworm, labwc).
 #
-#   scripts/pideck-install.sh [--apps] [--voice] [--whisper] [--models] [--keep-panel]
+#   scripts/pideck-install.sh [--apps] [--voice] [--whisper] [--models] [--phone] [--keep-panel]
 #
 #   --apps        also install Kodi, VLC, RetroArch, SuperTuxKart and the
 #                 Widevine DRM module (Netflix / Prime Video / Spotify)
@@ -11,6 +11,8 @@
 #   --models      install Ollama and a set of local AI models sized for this
 #                 Pi's memory (several GB of downloads)
 #   --ollama      install Ollama with only the assistant model
+#   --phone       install KDE Connect, to pair your Android phone (battery,
+#                 notifications, find my phone, send links)
 #   --keep-panel  keep the Pi OS taskbar visible under PiDeck
 #
 # Run it as your normal user (not with sudo). Undo with scripts/pideck-uninstall.sh.
@@ -22,7 +24,7 @@ CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 AUTOSTART="$CONF/labwc/autostart"
 SYSTEM_AUTOSTART=/etc/xdg/labwc/autostart
 MARK="# added by PiDeck"
-WANT_APPS=0 WANT_OLLAMA=0 WANT_MODELS=0 WANT_VOICE=0 WANT_WHISPER=0 KEEP_PANEL=0
+WANT_APPS=0 WANT_OLLAMA=0 WANT_MODELS=0 WANT_VOICE=0 WANT_WHISPER=0 WANT_PHONE=0 KEEP_PANEL=0
 VOSK_URL=https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
 
 for arg in "$@"; do
@@ -32,8 +34,9 @@ for arg in "$@"; do
     --models) WANT_OLLAMA=1; WANT_MODELS=1 ;;
     --voice) WANT_VOICE=1 ;;
     --whisper) WANT_VOICE=1; WANT_WHISPER=1 ;;
+    --phone) WANT_PHONE=1 ;;
     --keep-panel) KEEP_PANEL=1 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -57,6 +60,13 @@ if [ "$WANT_APPS" -eq 1 ]; then
   for pkg in kodi vlc retroarch supertuxkart libwidevinecdm0 espeak-ng; do
     sudo apt-get install -y "$pkg" || echo "  (skipped $pkg: not available)"
   done
+fi
+
+if [ "$WANT_PHONE" -eq 1 ]; then
+  step "Installing KDE Connect (pairs your phone)"
+  sudo apt-get install -y --no-install-recommends kdeconnect \
+    || echo "  (couldn't install kdeconnect; the phone bridge still works without it)"
+  echo "Install KDE Connect on the phone (Play Store or F-Droid), then pair it in PiDeck > Phone."
 fi
 
 step "Creating the Python environment in $DATA/venv"
