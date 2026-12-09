@@ -258,3 +258,18 @@ def test_gather_reads_real_findings(monkeypatch):
     facts = housekeeper.gather()
     assert facts["cleanable"] == [{"title": "Trash", "size": storage.human(3 * 1024 ** 2)}]
     assert facts["system"]["autoremovable_packages"] == 2
+
+
+def test_background_model_waits_for_free_memory(monkeypatch):
+    from pideck import models
+    monkeypatch.setattr(models, "available_mb", lambda: 300)
+    monkeypatch.setattr(models, "_request", lambda *a, **k: pytest.fail("model must not load"))
+    with pytest.raises(ConnectionError, match="Not enough free memory"):
+        models.ask("quick", "hi", light=True)
+
+
+def test_plain_summary_uses_real_numbers():
+    lines = housekeeper.plain_summary({"disk": {"used_pct": 26, "free": "81 GB"}, "cleanable_total": "1.1 GB",
+                                       "cleanable": [{"title": "Cache: pip", "size": "800 MB"}],
+                                       "log_errors": {"total": 104}})
+    assert lines[0] == "Disk 26% full, 81 GB free." and "Cache: pip (800 MB)" in lines[1] and "104" in lines[2]

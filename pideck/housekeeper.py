@@ -76,11 +76,14 @@ def run(summarise=True):
         facts = gather()
         summary, error = None, None
         if summarise:
+            # The smallest model: this runs beside the desktop, and the plain
+            # summary below already carries the numbers.
             try:
-                summary = models.ask("files", json.dumps(facts, indent=1), system=SYSTEM, light=True).strip()
+                summary = models.ask("quick", json.dumps(facts, indent=1), system=SYSTEM, light=True).strip()
             except ConnectionError as exc:
                 error = str(exc)
-        out = {"facts": facts, "summary": summary, "summary_error": error, "finished": time.time()}
+        out = {"facts": facts, "plain": plain_summary(facts), "summary": summary,
+               "summary_error": error, "finished": time.time()}
         DATA.mkdir(parents=True, exist_ok=True)
         tmp = REPORT.with_suffix(".tmp")
         tmp.write_text(json.dumps(out, indent=1))
@@ -89,6 +92,27 @@ def run(summarise=True):
         return out
     finally:
         _running.release()
+
+
+def plain_summary(f):
+    """The report in plain sentences, straight from the numbers (no model involved)."""
+    lines = []
+    if f.get("disk"):
+        lines.append(f"Disk {f['disk']['used_pct']}% full, {f['disk']['free']} free.")
+    if f.get("cleanable"):
+        top = ", ".join(f"{c['title']} ({c['size']})" for c in f["cleanable"][:3])
+        lines.append(f"About {f.get('cleanable_total', '0 B')} can be cleaned up; biggest: {top}.")
+    sysuse = f.get("system") or {}
+    if sysuse.get("autoremovable_packages"):
+        lines.append(f"{sysuse['autoremovable_packages']} unused packages can be removed.")
+    if f.get("failed_services"):
+        lines.append("Failed services: " + ", ".join(f["failed_services"]) + ".")
+    if f.get("unhealthy_containers"):
+        lines.append("Unhealthy containers: " + ", ".join(f["unhealthy_containers"]) + ".")
+    errs = f.get("log_errors") or {}
+    if errs.get("total"):
+        lines.append(f"{errs['total']} error lines in the last day's logs.")
+    return lines or ["Nothing to report."]
 
 
 def report():

@@ -171,9 +171,10 @@ Customize → Smart features turns these on or off:
   up on screen and can be spoken; each kind repeats at most every 30 minutes
   to 6 hours. Ask
   "any alerts?" or "is everything ok?".
-- **Nightly housekeeping** (03:30 by default, only when the Pi is idle): the
-  local model reads disk use, clean-up candidates, failed services and the
-  day's log errors and writes a short report. See it under Storage →
+- **Nightly housekeeping** (03:30 by default, only when the Pi is idle):
+  PiDeck collects disk use, clean-up candidates, failed services and the
+  day's log errors into a short report. The smallest local model adds notes
+  only when enough memory is free, so it never pushes the desktop into swap. See it under Storage →
   Housekeeping report; **Clean up with JARVIS** asks before deleting anything.
 - **Morning briefing** (off by default): weather, reminders, GitHub, disk,
   temperature and overnight alerts, shown and spoken at the time you pick.

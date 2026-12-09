@@ -147,13 +147,37 @@ def delete(name):
         pass
 
 
+def available_mb():
+    """MemAvailable from /proc/meminfo, in MB (None if unknown)."""
+    try:
+        for line in open("/proc/meminfo"):
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    return None
+
+
+def needed_mb(model):
+    """Rough memory a model needs once loaded: its download size plus working room."""
+    size = next((m["size_gb"] for m in CATALOG if m["name"] == model), 1.0)
+    return int(size * 1024) + 400
+
+
 def ask(role, prompt, system=None, light=False):
     """One-off question to the model assigned to `role`, without tools.
 
-    light=True is for background chores: two CPU threads, and the model is
-    unloaded half a minute later so its memory goes back to the desktop.
+    light=True is for background chores: two CPU threads, a small context,
+    the model unloaded half a minute later, and it refuses to start when the
+    Pi hasn't the free memory (loading it then would push the desktop into
+    swap and freeze it for minutes).
     """
     model = roles().get(role) or roles()["assistant"]
+    if light:
+        free = available_mb()
+        if free is not None and free < needed_mb(model):
+            raise ConnectionError(f"Not enough free memory for {model} right now "
+                                  f"({free} MB free, about {needed_mb(model)} MB needed)")
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     body = {"model": model, "messages": messages, "stream": False}
     if light:
