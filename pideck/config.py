@@ -31,6 +31,7 @@ DEFAULTS = {
         "local_model": "qwen2.5:3b",
         "ollama_url": "http://127.0.0.1:11434",
         "roles": {"quick": "qwen2.5:0.5b", "code": "qwen2.5-coder:1.5b", "files": "qwen2.5:1.5b"},
+        "instant_commands": True,   # run plain commands ("open firefox", "pause", "timer 5 min") without a model
     },
     "voice": {
         "enabled": False,           # listen for the wake word when PiDeck starts

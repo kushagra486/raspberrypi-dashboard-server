@@ -20,9 +20,9 @@ import subprocess
 import threading
 from pathlib import Path
 
-from flask import Flask, Response, abort, jsonify, render_template, request
+from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
-from . import agent, apps, events, models, phone, storage, tools, voice
+from . import agent, appindex, apps, control, events, models, phone, reminders, storage, tools, voice
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -162,6 +162,8 @@ def _clean_settings(data):
         clean = {}
         if ai.get("backend") in ("auto", "cloud", "local"):
             clean["backend"] = ai["backend"]
+        if isinstance(ai.get("instant_commands"), bool):
+            clean["instant_commands"] = ai["instant_commands"]
         if ai.get("effort") in ("low", "medium", "high"):
             clean["effort"] = ai["effort"]
         for key in ("cloud_model", "local_model"):
@@ -436,6 +438,116 @@ def speak():
     return jsonify({"ok": True})
 
 
+# -- every installed app, browsers, windows, media, reminders -------------
+
+@app.route("/api/installed")
+def installed_apps():
+    return jsonify({"apps": [appindex.public(a) for a in appindex.all_apps()],
+                    "groups": [g for g, _ in appindex.CATEGORY_GROUPS] + ["Other"]})
+
+
+@app.route("/api/installed/<app_id>/icon")
+def installed_icon(app_id):
+    path = appindex.icon_path(app_id) if appindex.ID_RE.match(app_id) else None
+    if not path:
+        abort(404)
+    resp = send_file(path, max_age=86400)
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+    return resp
+
+
+@app.post("/api/installed/<app_id>/open")
+def installed_open(app_id):
+    ok, message = appindex.launch(app_id)
+    return jsonify({"ok": ok, "message": message}), (200 if ok else 400)
+
+
+@app.route("/api/browsers")
+def browser_list():
+    return jsonify({"browsers": appindex.browsers(), "engines": sorted(appindex.SEARCH_ENGINES)})
+
+
+@app.post("/api/browse")
+def browse():
+    data = body()
+    try:
+        if data.get("query"):
+            message = appindex.web_search(str(data["query"]), str(data.get("engine") or "google"),
+                                          data.get("browser") or None)
+        else:
+            message = appindex.open_url(str(data.get("url") or ""), data.get("browser") or None,
+                                        data.get("mode") if data.get("mode") in ("tab", "window", "app", "private") else "tab")
+    except ValueError as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+    return jsonify({"ok": True, "message": message})
+
+
+@app.route("/api/bookmarks")
+def bookmark_list():
+    return jsonify(appindex.bookmarks(request.args.get("q", ""), 40))
+
+
+@app.route("/api/desktop")
+def desktop_overview():
+    out = control.overview()
+    out["reminders"] = reminders.upcoming()
+    out["tools"] = control.tool_status()
+    return jsonify(out)
+
+
+@app.post("/api/windows")
+def window_do():
+    data = body()
+    action = data.get("action")
+    if action not in ("focus", "minimize", "maximize", "fullscreen", "close"):
+        return jsonify({"ok": False, "message": "Unknown action."}), 400
+    try:
+        message = control.window_action(action, str(data.get("window") or ""))
+    except (ValueError, RuntimeError, control.Missing) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+    return jsonify({"ok": True, "message": message})
+
+
+@app.post("/api/media")
+def media_do():
+    data = body()
+    try:
+        message = control.media(str(data.get("action") or "status"), data.get("player") or None)
+    except (ValueError, RuntimeError, control.Missing) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+    return jsonify({"ok": True, "message": message, "now": control.now_playing()})
+
+
+@app.route("/api/reminders", methods=["GET", "POST"])
+def reminder_list():
+    if request.method == "POST":
+        data = body()
+        try:
+            if data.get("cancel"):
+                return jsonify({"ok": reminders.cancel(str(data["cancel"]))})
+            item = reminders.add(int(data.get("seconds") or 0), str(data.get("label") or "Timer"))
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+        return jsonify({"ok": True, "item": item})
+    return jsonify(reminders.upcoming())
+
+
+@app.route("/api/weather")
+def weather_now():
+    try:
+        return jsonify(control.weather(request.args.get("place", "")))
+    except (OSError, ValueError, KeyError, IndexError) as exc:
+        return jsonify({"ok": False, "message": f"Weather unavailable: {exc}"}), 503
+
+
+@app.route("/api/containers")
+def container_list():
+    try:
+        return jsonify(control.containers())
+    except (RuntimeError, control.Missing, OSError, subprocess.SubprocessError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 503
+
+
 # -- GPIO ----------------------------------------------------------------
 
 @app.route("/api/gpio")
@@ -457,6 +569,7 @@ def gpio_set(pin):
 
 def main():
     load_env_file()
+    reminders.start()
     if load_settings()["voice"]["enabled"]:
         try:
             voice.manager.start(wake=True)

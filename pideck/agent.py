@@ -16,7 +16,7 @@ from pathlib import Path
 
 import anthropic
 
-from . import tools
+from . import quick, tools
 from .config import load_settings
 
 MAX_STEPS = 15
@@ -26,7 +26,10 @@ so keep replies short: a few sentences, no long lists unless asked. Speak like a
 assistant with a light, dry wit.{address}
 
 You can check the Pi's health, read logs, restart services, update and clean up the system,
-open apps (streaming, games, media), and switch GPIO devices. Use tools rather than guessing
+open any installed app (find_apps searches everything in the Pi menu), open sites and searches in
+Chromium, Brave or Firefox, switch between open windows, control whatever is playing, set timers
+and reminders, check the weather, manage Bluetooth devices and Docker containers, read the
+phone's status, and switch GPIO devices. Use tools rather than guessing
 about the Pi's state. Shell commands and applying updates wait for the user's approval on screen;
 say plainly what a command will do before you ask for it. Never ask the user to paste passwords
 or API keys into the chat."""
@@ -123,7 +126,7 @@ class OllamaBackend:
             {"type": "function", "function": {
                 "name": t["name"], "description": t["description"], "parameters": t["input_schema"],
             }}
-            for t in tools.TOOLS
+            for t in tools.TOOLS if t["name"] in tools.LOCAL_TOOLS
         ]
         self._names = {}
 
@@ -193,6 +196,14 @@ class Session:
             if self.pending:
                 return self._result("Answer the pending approval first.")
             self.events = []
+            reply = quick.handle(text) if load_settings()["ai"].get("instant_commands", True) else None
+            if reply:
+                self.transcript += [("user", text), ("assistant", reply)]
+                if self.backend is not None:
+                    self.backend.messages += [{"role": "user", "content": text},
+                                              {"role": "assistant", "content": reply}]
+                self.events.append({"type": "assistant", "text": reply})
+                return {**self._result(), "backend": "instant"}
             if self.backend is None:
                 self.backend = self._pick_backend()
             self.transcript.append(("user", text))

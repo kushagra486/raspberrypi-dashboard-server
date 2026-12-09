@@ -260,7 +260,7 @@ function renderDock() {
   const apps = visibleApps();
   const favs = state.settings.favorites.map((id) => apps.find((a) => a.id === id)).filter(Boolean);
   const item = (icon, label, onclick) => el("button", { onclick, "aria-label": label }, icon, el("span", { class: "tip" }, label));
-  const extras = ["storage", "phone", "customize", "desktop"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
+  const extras = ["allapps", "storage", "phone", "customize", "desktop"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
     .filter((a) => !favs.includes(a));
   document.getElementById("dock").replaceChildren(
     ...favs.map((a) => item(a.icon, a.name, () => openApp(a))),
@@ -276,6 +276,7 @@ async function openApp(app) {
   if (app.builtin === "customize") return openPanel("customize");
   if (app.builtin === "storage") return openPanel("storage");
   if (app.builtin === "phone") return openPanel("phone");
+  if (app.builtin === "allapps") return openPanel("allapps");
   if (!app.installed) {
     if (!app.package) return toast(app.note || `${app.name} isn't installed.`);
     if (!confirm(`${app.name} isn't installed. Install the "${app.package}" package now? This can take a few minutes.`)) return;
@@ -299,6 +300,7 @@ function openPanel(name) {
   if (name === "customize") fillCustomize();
   if (name === "storage") loadStorage();
   if (name === "phone") loadPhone();
+  if (name === "allapps") loadAllApps();
   panel.querySelector("input, select, button:not(.close)")?.focus();
 }
 
@@ -325,7 +327,7 @@ function showResult(r, thinking) {
   thinking?.remove();
   if (!r.httpOk && !r.events) { setCore("error"); return addMsg("notice", r.message); }
   state.session = r.session;
-  if (r.backend) setLink(r.backend);
+  if (r.backend && r.backend !== "instant") setLink(r.backend);
   const said = [];
   for (const ev of r.events || []) {
     if (ev.type === "tool") addMsg("tool", `${ev.name}: ${ev.text.split("\n")[0].slice(0, 120)}`);
@@ -666,9 +668,187 @@ function connectEvents() {
     try { ev = JSON.parse(msg.data); } catch { return; }
     if (ev.type === "voice") showVoice(ev.state);
     else if (ev.type === "heard") { chime(false); sendChat(ev.text); }
+    else if (ev.type === "reminder") showReminder(ev.text);
+    else if (ev.type === "reminders") refreshTicker();
     else if (ev.type === "phone") { refreshPhoneChip(); if (!document.getElementById("panel-phone").hidden) loadPhone(); }
     else if (ev.type === "voice_error") { toast(ev.text); if (document.getElementById("core").classList.contains("listening")) setCore("idle"); }
   };
+}
+
+// ---------- all apps, web, windows, timers ----------
+
+const allApps = { list: [], groups: [], group: "All", loaded: false };
+
+async function loadAllApps() {
+  const [inst, br] = await Promise.all([api("/api/installed"), api("/api/browsers")]);
+  allApps.list = inst.apps || [];
+  allApps.groups = ["All", ...(inst.groups || []).filter((g) => allApps.list.some((a) => a.group === g))];
+  const engine = document.getElementById("web-engine");
+  if (!engine.options.length) {
+    engine.replaceChildren(...(br.engines || []).map((e) => el("option", { value: e, selected: e === "google" }, e)));
+  }
+  document.getElementById("web-browser").replaceChildren(...(br.browsers || []).map((b) =>
+    el("option", { value: b.id, selected: b.default }, b.name + (b.default ? " (default)" : ""))));
+  renderAllApps();
+  loadBookmarks();
+  loadWindows();
+  renderTimers();
+}
+
+function renderAllApps() {
+  const q = document.getElementById("apps-q").value.trim().toLowerCase();
+  document.getElementById("apps-groups").replaceChildren(...allApps.groups.map((g) =>
+    el("button", { role: "tab", "aria-selected": String(g === allApps.group),
+      onclick: () => { allApps.group = g; renderAllApps(); } }, g)));
+  const shown = allApps.list.filter((a) =>
+    (allApps.group === "All" || a.group === allApps.group)
+    && (!q || (a.name + " " + a.comment + " " + a.id).toLowerCase().includes(q)));
+  document.getElementById("apps-grid").replaceChildren(...(shown.length ? shown.map((a) =>
+    el("button", { class: "tile", title: a.comment || a.name, onclick: () => openInstalled(a) },
+      a.has_icon
+        ? el("img", { src: `/api/installed/${encodeURIComponent(a.id)}/icon`, alt: "", loading: "lazy",
+            onerror: (e) => e.target.replaceWith(el("span", { class: "icon", "aria-hidden": "true" }, "▫️")) })
+        : el("span", { class: "icon", "aria-hidden": "true" }, "▫️"),
+      el("span", { class: "label" }, a.name)))
+    : [el("p", { class: "hint" }, "No app matches.")]));
+}
+
+async function openInstalled(app) {
+  const r = await api(`/api/installed/${encodeURIComponent(app.id)}/open`, { method: "POST" });
+  toast(r.message);
+  if (r.ok) closePanels();
+}
+
+async function loadBookmarks() {
+  const q = document.getElementById("web-q").value.trim();
+  const list = await api("/api/bookmarks?q=" + encodeURIComponent(q.includes(".") ? "" : q));
+  document.getElementById("bookmarks").replaceChildren(...(Array.isArray(list) ? list.slice(0, 18) : []).map((b) =>
+    el("button", { title: b.url, onclick: () => browse({ url: b.url, browser: b.browser }) }, "★ " + (b.title || b.url))));
+}
+
+async function browse(req) {
+  const r = await api("/api/browse", { method: "POST", body: { browser: document.getElementById("web-browser").value, ...req } });
+  toast(r.message);
+  if (r.ok) closePanels();
+}
+
+document.getElementById("web-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = document.getElementById("web-q").value.trim();
+  if (!q) return;
+  const looksLikeUrl = /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(q);
+  if (looksLikeUrl) browse({ url: /^https?:/i.test(q) ? q : "https://" + q });
+  else browse({ query: q, engine: document.getElementById("web-engine").value });
+});
+let bmTimer;
+document.getElementById("web-q").addEventListener("input", () => { clearTimeout(bmTimer); bmTimer = setTimeout(loadBookmarks, 300); });
+document.getElementById("apps-q").addEventListener("input", renderAllApps);
+
+async function loadWindows() {
+  const d = await api("/api/desktop");
+  const box = document.getElementById("windows");
+  const wins = (d.windows || []).filter((w) => !/pideck/i.test(w.title));
+  if (!d.windows) {
+    box.replaceChildren(el("p", { class: "hint" }, "Window control needs wlrctl (sudo apt install wlrctl)."));
+    return;
+  }
+  const act = async (action, w) => {
+    if (action === "close" && !confirm(`Close ${w.title || w.app_id}? Unsaved work there may be lost.`)) return;
+    const r = await api("/api/windows", { method: "POST", body: { action, window: w.app_id } });
+    toast(r.message);
+    if (r.ok && action !== "close") closePanels(); else loadWindows();
+  };
+  box.replaceChildren(...(wins.length ? wins.map((w) => el("div", { class: "win-item" },
+    el("span", { class: "a" }, w.app_id), el("span", { class: "t" }, w.title),
+    el("button", { onclick: () => act("focus", w) }, "Show"),
+    el("button", { onclick: () => act("minimize", w) }, "Hide"),
+    el("button", { class: "warn-btn", onclick: () => act("close", w) }, "Close")))
+    : [el("p", { class: "hint" }, "No other windows are open.")]));
+}
+
+// timers and the top-bar ticker
+const ticker = { reminders: [], fetched: 0, media: null };
+
+function fmtLeft(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function renderTimers() {
+  const now = Date.now() / 1000;
+  const box = document.getElementById("timers");
+  if (box) {
+    box.replaceChildren(...(ticker.reminders.length ? ticker.reminders.map((r) => el("div", { class: "win-item" },
+      el("span", { class: "a" }, fmtLeft(r.due - now)), el("span", { class: "t" }, r.label),
+      el("button", { onclick: async () => { await api("/api/reminders", { method: "POST", body: { cancel: r.id } }); refreshTicker(); } }, "Cancel")))
+      : [el("p", { class: "hint" }, "No timers. Or just say “set a timer for 10 minutes”.")]));
+  }
+  const chip = document.getElementById("timer-chip");
+  const next = ticker.reminders[0];
+  chip.hidden = !next;
+  if (next) {
+    const left = next.due - now;
+    chip.replaceChildren("⏱ ", el("b", {}, fmtLeft(left)), " " + next.label.slice(0, 24));
+    chip.classList.toggle("due", left < 60);
+  }
+}
+
+async function refreshTicker() {
+  const d = await api("/api/desktop");
+  ticker.reminders = Array.isArray(d.reminders) ? d.reminders : [];
+  ticker.media = d.media || null;
+  const chip = document.getElementById("media-chip");
+  const m = ticker.media;
+  chip.hidden = !(m && m.title);
+  if (m && m.title) {
+    document.getElementById("media-title").textContent = (m.status === "Playing" ? "♪ " : "❚❚ ") + m.title + (m.artist ? " — " + m.artist : "");
+  }
+  renderTimers();
+}
+
+document.querySelectorAll("[data-media]").forEach((b) => b.addEventListener("click", async () => {
+  const r = await api("/api/media", { method: "POST", body: { action: b.dataset.media } });
+  if (!r.ok) toast(r.message);
+  setTimeout(refreshTicker, 400);
+}));
+
+document.getElementById("timer-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const minutes = Number(document.getElementById("timer-min").value);
+  const label = document.getElementById("timer-label").value.trim() || "Timer";
+  const r = await api("/api/reminders", { method: "POST", body: { seconds: Math.round(minutes * 60), label } });
+  toast(r.ok ? `Timer set: ${label}, ${minutes} min` : r.message);
+  document.getElementById("timer-label").value = "";
+  refreshTicker();
+});
+
+function showReminder(text) {
+  document.querySelector(".reminder-banner")?.remove();
+  const banner = el("div", { class: "reminder-banner", role: "alert" }, "⏰ " + text,
+    el("button", { onclick: () => banner.remove() }, "OK"));
+  document.body.append(banner);
+  banner.querySelector("button").focus();
+  addMsg("assistant", "Reminder: " + text);
+  try { chime(true); } catch { /* sound is optional */ }
+  refreshTicker();
+}
+
+async function refreshWeather() {
+  const w = await api("/api/weather");
+  const chip = document.getElementById("weather-chip");
+  if (!w.httpOk || w.temp_c === undefined) { chip.hidden = true; return; }
+  chip.hidden = false;
+  chip.title = `${w.place}: feels like ${w.feels_like_c}°C, humidity ${w.humidity}%`;
+  chip.replaceChildren(el("b", {}, `${w.temp_c}°C`), " " + w.summary.toLowerCase());
+}
+
+function startTicker() {
+  refreshTicker();
+  refreshWeather();
+  setInterval(renderTimers, 1000);
+  setInterval(refreshTicker, 6000);
+  setInterval(refreshWeather, 30 * 60 * 1000);
 }
 
 // ---------- local models ----------
@@ -1032,6 +1212,7 @@ async function loadApps() {
   connectEvents();
   refreshVoice();
   refreshPhoneChip();
+  startTicker();
   setInterval(() => refreshPhoneChip(), 60000);
   document.querySelector(".tile, .dock button")?.focus();
 })();

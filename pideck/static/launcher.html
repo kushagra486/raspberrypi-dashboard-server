@@ -30,6 +30,16 @@
     </div>
     <div class="topcenter">
       <div id="date" class="date"></div>
+      <div class="ticker">
+        <span id="weather-chip" class="tick" hidden></span>
+        <span id="timer-chip" class="tick" hidden></span>
+        <span id="media-chip" class="media" hidden>
+          <span id="media-title" class="media-title"></span>
+          <button data-media="previous" aria-label="Previous">⏮</button>
+          <button data-media="play-pause" aria-label="Play or pause" id="media-toggle">⏯</button>
+          <button data-media="next" aria-label="Next">⏭</button>
+        </span>
+      </div>
     </div>
     <div class="topright">
       <div id="readouts" class="readouts"></div>
@@ -163,6 +173,49 @@
         <button id="st-apply" class="warn-btn" hidden>Move files</button>
         <button id="st-undo">Undo last sort</button>
       </div>
+    </section>
+  </aside>
+
+  <aside id="panel-allapps" class="panel storage-panel" aria-label="All apps" hidden>
+    <header class="panel-head">
+      <h2>All apps &amp; web</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+
+    <section class="st-section">
+      <h3>Web</h3>
+      <form id="web-form" class="row">
+        <input id="web-q" autocomplete="off" spellcheck="false" placeholder="Search, or type a web address" aria-label="Search or address">
+        <select id="web-engine" aria-label="Search with"></select>
+        <select id="web-browser" aria-label="Browser"></select>
+        <button>Go</button>
+      </form>
+      <div id="bookmarks" class="chips"></div>
+    </section>
+
+    <section class="st-section" id="win-section">
+      <h3>Open windows</h3>
+      <div id="windows" class="win-list"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Timers</h3>
+      <form id="timer-form" class="row">
+        <input id="timer-min" type="number" min="1" max="1440" value="10" aria-label="Minutes" style="max-width:90px;flex:0">
+        <span class="hint">min</span>
+        <input id="timer-label" placeholder="Label (optional)" aria-label="Label">
+        <button>Start</button>
+      </form>
+      <div id="timers" class="win-list"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Installed apps</h3>
+      <div class="row">
+        <input id="apps-q" autocomplete="off" spellcheck="false" placeholder="Find an app…" aria-label="Find an app">
+      </div>
+      <nav id="apps-groups" class="modes" aria-label="Categories"></nav>
+      <div id="apps-grid" class="tiles all-apps"></div>
     </section>
   </aside>
 

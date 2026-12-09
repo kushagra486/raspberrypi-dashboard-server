@@ -52,6 +52,10 @@ step "Installing system packages"
 sudo apt-get update
 sudo apt-get install -y python3-venv curl unzip alsa-utils xdg-utils udisks2
 sudo apt-get install -y wtype || true   # lets the assistant type into windows on Wayland
+# Window switching, media keys, clipboard, screenshots and pop-up notifications for the assistant.
+for pkg in wlrctl playerctl wl-clipboard grim libnotify-bin; do
+  sudo apt-get install -y --no-install-recommends "$pkg" || echo "  (skipped $pkg: not available)"
+done
 command -v chromium-browser >/dev/null || command -v chromium >/dev/null \
   || sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
 
