@@ -6,8 +6,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import appindex, apps, control, desktop, models, phone, reminders, storage
-from .config import load_settings
+from . import appindex, apps, control, desktop, models, phone, reminders, speech, storage, syssettings
+from .config import load_settings, save_settings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MAINTAIN_SCRIPT = REPO_ROOT / "scripts" / "pi-maintain.sh"
@@ -368,6 +368,62 @@ TOOLS = [
         "description": "Restart one Docker container. Needs the user's approval.",
         "input_schema": _obj({"name": {"type": "string"}, "reason": {"type": "string"}}, ["name", "reason"]),
     },
+    # -- system settings --
+    {
+        "name": "get_system_settings",
+        "description": (
+            "The Pi's settings: sound outputs, screens and their modes, Wi-Fi (saved and in range), time zone, "
+            "default browser, JARVIS's voice, and the settings apps installed."
+        ),
+        "input_schema": _obj(),
+    },
+    {
+        "name": "set_audio_output",
+        "description": "Send sound to another output (TV over HDMI, headphones, a Bluetooth speaker…) by id or name.",
+        "input_schema": _obj({"device": {"type": "string"}}, ["device"]),
+    },
+    {
+        "name": "set_display",
+        "description": "Change a screen's resolution ('1920x1080' or '1920x1080@60'), scale or rotation. Needs approval.",
+        "input_schema": _obj({
+            "output": {"type": "string", "description": "e.g. HDMI-A-1, from get_system_settings"},
+            "mode": {"type": "string"},
+            "scale": {"type": "number", "minimum": 0.5, "maximum": 3},
+            "rotation": {"type": "string", "enum": sorted(syssettings.TRANSFORMS)},
+        }, ["output"]),
+    },
+    {
+        "name": "wifi_connect",
+        "description": "Switch to a saved Wi-Fi network. Needs approval. New networks are joined from the Wi-Fi menu.",
+        "input_schema": _obj({"network": {"type": "string"}}, ["network"]),
+    },
+    {
+        "name": "radio",
+        "description": "Turn Wi-Fi or Bluetooth on or off. Turning Wi-Fi off needs approval.",
+        "input_schema": _obj({
+            "kind": {"type": "string", "enum": ["wifi", "bluetooth"]},
+            "on": {"type": "boolean"},
+        }, ["kind", "on"]),
+    },
+    {
+        "name": "set_timezone",
+        "description": "Change the time zone, e.g. 'Asia/Kolkata'. Needs approval.",
+        "input_schema": _obj({"zone": {"type": "string"}}, ["zone"]),
+    },
+    {
+        "name": "set_default_browser",
+        "description": "Make Brave, Chromium or Firefox the default browser.",
+        "input_schema": _obj({"browser": {"type": "string", "enum": ["brave", "chromium", "firefox"]}}, ["browser"]),
+    },
+    {
+        "name": "set_voice",
+        "description": "Change how JARVIS sounds: pick an installed voice, speed (0.5-2.0), and whether replies are spoken.",
+        "input_schema": _obj({
+            "voice": {"type": "string"},
+            "rate": {"type": "number", "minimum": 0.5, "maximum": 2.0},
+            "speak_replies": {"type": "boolean"},
+        }),
+    },
     # -- local models --
     {
         "name": "ask_local_model",
@@ -389,12 +445,12 @@ LOCAL_TOOLS = {
     "get_system_stats", "launch_app", "find_apps", "open_installed_app", "open_url", "web_search",
     "media_control", "volume", "set_reminder", "list_reminders", "weather", "list_windows", "window_action",
     "list_processes", "service_status", "read_logs", "run_maintenance", "run_command", "storage_report",
-    "phone_status", "list_containers", "take_screenshot",
+    "phone_status", "list_containers", "take_screenshot", "get_system_settings", "set_audio_output",
 }
 
 
 ALWAYS_APPROVE = {"run_command", "kill_process", "type_text", "power", "disable_service", "clean_up",
-                  "apply_organize", "restart_container"}
+                  "apply_organize", "restart_container", "set_display", "wifi_connect", "set_timezone"}
 
 
 def needs_approval(name, args):
@@ -404,6 +460,8 @@ def needs_approval(name, args):
         return bool(args.get("apply"))
     if name == "window_action":
         return args.get("action") == "close"
+    if name == "radio":
+        return args.get("kind") == "wifi" and not args.get("on")
     return False
 
 
@@ -428,6 +486,15 @@ def describe(name, args):
         return f"Close the window: {args.get('window')}"
     if name == "restart_container":
         return f"docker restart {args.get('name')}"
+    if name == "set_display":
+        parts = [f"{k} {args[k]}" for k in ("mode", "scale", "rotation") if args.get(k) is not None]
+        return f"Change screen {args.get('output')}: {', '.join(parts) or 'nothing'}"
+    if name == "wifi_connect":
+        return f"Switch Wi-Fi to {args.get('network')} (the connection drops for a moment)"
+    if name == "radio":
+        return "Turn Wi-Fi off (the Pi goes offline unless it has a cable)"
+    if name == "set_timezone":
+        return f"sudo timedatectl set-timezone {args.get('zone')}"
     if name == "disable_service":
         return f"sudo systemctl disable --now {args.get('name')}"
     if name == "run_maintenance":
@@ -637,6 +704,35 @@ def execute(name, args):
         return json.dumps(control.containers())[:OUTPUT_LIMIT]
     if name == "restart_container":
         return control.restart_container(args["name"])
+    if name == "get_system_settings":
+        info = syssettings.overview()
+        info["voice"] = speech.status()
+        return json.dumps(info)[:OUTPUT_LIMIT]
+    if name == "set_audio_output":
+        return syssettings.set_audio_output(args["device"])
+    if name == "set_display":
+        return syssettings.set_display(args["output"], args.get("mode"), args.get("scale"), args.get("rotation"))
+    if name == "wifi_connect":
+        return syssettings.wifi_connect(args["network"])
+    if name == "radio":
+        return syssettings.radio(args["kind"], bool(args["on"]))
+    if name == "set_timezone":
+        return syssettings.set_timezone(args["zone"])
+    if name == "set_default_browser":
+        return syssettings.set_default_browser(args["browser"])
+    if name == "set_voice":
+        changes = {}
+        if args.get("voice"):
+            if args["voice"] not in speech.installed_voices():
+                raise ValueError("Installed voices: " + ", ".join(speech.installed_voices()))
+            changes.setdefault("speech", {})["voice"] = args["voice"]
+        if args.get("rate") is not None:
+            changes.setdefault("speech", {})["rate"] = max(0.5, min(2.0, float(args["rate"])))
+        if args.get("speak_replies") is not None:
+            changes["appearance"] = {"voice": bool(args["speak_replies"])}
+        save_settings(changes)
+        speech.say("Voice settings updated.")
+        return "Saved: " + json.dumps(changes)
     if name == "ask_local_model":
         return models.ask(args["role"], args["prompt"])[:OUTPUT_LIMIT]
     raise AssertionError(name)

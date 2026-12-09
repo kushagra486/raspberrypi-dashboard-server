@@ -145,19 +145,20 @@ function pickVoice() {
 
 function speak(text) {
   if (!state.settings.appearance.voice || !text) return;
-  const voice = pickVoice();
-  if (voice) {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.voice = voice; u.rate = 1.02; u.pitch = 0.9;
-    u.onstart = () => { setCore("speaking"); pauseVoice(true); };
-    u.onend = u.onerror = () => { setCore("idle"); pauseVoice(false); };
-    speechSynthesis.speak(u);
-  } else {
-    pauseVoice(true);
-    api("/api/speak", { method: "POST", body: { text } });  // espeak-ng on the Pi
-    setTimeout(() => pauseVoice(false), Math.min(60000, 1500 + text.length * 75));
+  // JARVIS's own voice, made on the Pi (Piper's British male voice, else espeak-ng).
+  // The server pauses the wake word while it talks and sends "speech" events.
+  if (state.settings.speech_engine) {
+    api("/api/speak", { method: "POST", body: { text } });
+    return;
   }
+  const voice = pickVoice();
+  if (!voice) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = voice; u.rate = 1.02; u.pitch = 0.9;
+  u.onstart = () => { setCore("speaking"); pauseVoice(true); };
+  u.onend = u.onerror = () => { setCore("idle"); pauseVoice(false); };
+  speechSynthesis.speak(u);
 }
 
 // ---------- stats ----------
@@ -668,6 +669,7 @@ function connectEvents() {
     try { ev = JSON.parse(msg.data); } catch { return; }
     if (ev.type === "voice") showVoice(ev.state);
     else if (ev.type === "heard") { chime(false); sendChat(ev.text); }
+    else if (ev.type === "speech") setCore(ev.state === "start" ? "speaking" : "idle");
     else if (ev.type === "reminder") showReminder(ev.text);
     else if (ev.type === "reminders") refreshTicker();
     else if (ev.type === "phone") { refreshPhoneChip(); if (!document.getElementById("panel-phone").hidden) loadPhone(); }

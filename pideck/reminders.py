@@ -3,8 +3,6 @@ as a desktop notification, and out loud when a speech engine is installed."""
 
 import json
 import os
-import shutil
-import subprocess
 import threading
 import time
 import uuid
@@ -40,10 +38,8 @@ def _save():
 
 
 def speak(text):
-    engine = shutil.which("espeak-ng") or shutil.which("espeak")
-    if engine:
-        threading.Thread(target=subprocess.run, daemon=True, args=([engine, "-v", "en-gb", "-s", "165"],),
-                         kwargs={"input": text[:600], "text": True, "capture_output": True, "timeout": 60}).start()
+    from . import speech
+    speech.say(text, interrupt=False)
 
 
 def add(seconds, label="Timer"):

@@ -43,6 +43,11 @@ DEFAULTS = {
         "mic": "default",           # ALSA device, see `arecord -L`
         "sensitivity": 0.5,
     },
+    "speech": {
+        "engine": "auto",           # auto (Piper's natural voice if installed, else espeak-ng) | espeak
+        "voice": "en_GB-alan-medium",  # a Piper voice in ~/.local/share/pideck/voices
+        "rate": 1.0,                # 0.5 (slow) to 2.0 (fast)
+    },
     "phone": {
         "bridge": False,            # accept status updates from your phone on the home network
         "port": 8766,

@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 CATALOG_FILE = Path(__file__).with_name("catalog.json")
-BROWSERS = ("chromium-browser", "chromium")
+BROWSERS = ("brave-browser", "chromium-browser", "chromium")
 
 # Started by the "Classic desktop" tile to bring back the stock Pi OS desktop.
 # Each entry lists alternatives; the first one installed is used.

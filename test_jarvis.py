@@ -210,3 +210,77 @@ def test_new_routes(isolated, monkeypatch):
     assert r.status_code == 400
     r = client.post("/api/windows", headers=headers, json={"action": "rm -rf", "window": "x"})
     assert r.status_code == 400
+
+
+# -- system settings and voice ---------------------------------------------
+
+from pideck import speech, syssettings  # noqa: E402
+
+WPCTL = """Audio
+ ├─ Devices:
+ │      54. Built-in Audio                      [alsa]
+ ├─ Sinks:
+ │  *   56. Built-in Audio Digital Stereo (HDMI) [vol: 0.40]
+ │      71. JBL Flip 5                          [vol: 0.75 MUTED]
+ ├─ Sources:
+ │      60. USB Mic                             [vol: 1.00]
+"""
+
+RANDR = """HDMI-A-2 "Samsung Electric Company SAMSUNG (HDMI-A-2)"
+  Enabled: yes
+  Modes:
+    1360x768 px, 60.014999 Hz (preferred, current)
+    1920x1080 px, 60.000000 Hz
+    1920x1080 px, 50.000000 Hz
+  Transform: normal
+  Scale: 1.000000
+"""
+
+
+def test_parse_sinks_and_displays():
+    sinks = syssettings.parse_sinks(WPCTL)
+    assert [(s["id"], s["default"], s["volume"], s["muted"]) for s in sinks] == [(56, True, 40, False), (71, False, 75, True)]
+    d = syssettings.parse_randr(RANDR)[0]
+    assert d["output"] == "HDMI-A-2" and d["current"] == "1360x768@60"
+    assert d["modes"] == ["1360x768@60", "1920x1080@60", "1920x1080@50"]
+
+
+def test_set_display_validates_before_running(monkeypatch):
+    ran = []
+    monkeypatch.setattr(syssettings, "displays", lambda: syssettings.parse_randr(RANDR))
+    monkeypatch.setattr(syssettings, "_run", lambda args, timeout=15: ran.append(args) or (0, "", ""))
+    monkeypatch.setattr(syssettings.shutil, "which", lambda n: "/usr/bin/" + n)
+    syssettings.set_display("HDMI-A-2", "1920x1080@60")
+    assert ran[-1][-2:] == ["--mode", "1920x1080@60Hz"]
+    for bad in [("HDMI-A-2", "640x480"), ("HDMI-A-2; reboot", None), ("DP-1", "1920x1080")]:
+        with pytest.raises(ValueError):
+            syssettings.set_display(*bad)
+    assert len(ran) == 1
+
+
+def test_wifi_connect_only_saved_networks(monkeypatch):
+    monkeypatch.setattr(syssettings, "wifi_networks", lambda: {"saved": ["Home"], "in_range": [], "wifi_on": True})
+    with pytest.raises(ValueError):
+        syssettings.wifi_connect("CoffeeShop")
+
+
+def test_risky_settings_need_approval():
+    assert tools.needs_approval("set_display", {"output": "HDMI-A-1"})
+    assert tools.needs_approval("wifi_connect", {"network": "Home"})
+    assert tools.needs_approval("radio", {"kind": "wifi", "on": False})
+    assert not tools.needs_approval("radio", {"kind": "bluetooth", "on": False})
+    assert not tools.needs_approval("set_audio_output", {"device": "hdmi"})
+
+
+def test_speech_cleans_text_and_prefers_piper(tmp_path, monkeypatch):
+    assert speech.clean("**Done!** See https://x.y and `ls` 🚀") == "Done! See a link and ls"
+    monkeypatch.setattr(speech, "VOICES_DIR", tmp_path)
+    (tmp_path / "en_GB-alan-medium.onnx").write_bytes(b"x")
+    (tmp_path / "en_GB-alan-medium.onnx.json").write_text("{}")
+    monkeypatch.setattr(speech, "piper_binary", lambda: "/opt/piper")
+    monkeypatch.setattr(speech, "player", lambda: ("aplay", []))
+    info = speech.status()
+    assert info["engine"] == "piper" and info["voice"] == "en_GB-alan-medium"
+    config.save_settings({"speech": {"engine": "espeak"}})
+    monkeypatch.setattr(speech.shutil, "which", lambda n: "/usr/bin/espeak-ng" if n == "espeak-ng" else None)
+    assert speech.status()["engine"] == "espeak"

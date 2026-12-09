@@ -17,12 +17,12 @@ import re
 import secrets
 import shutil
 import subprocess
-import threading
 from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
-from . import agent, appindex, apps, control, events, models, phone, reminders, storage, tools, voice
+from . import (agent, appindex, apps, control, events, models, phone, reminders, speech, storage,
+               syssettings, tools, voice)
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -157,6 +157,16 @@ def _clean_settings(data):
         value = data.get(key)
         if isinstance(value, list) and all(isinstance(v, str) and len(v) < 40 for v in value):
             out[key] = value[:50]
+    sp = data.get("speech")
+    if isinstance(sp, dict):
+        clean = {}
+        if sp.get("engine") in ("auto", "espeak"):
+            clean["engine"] = sp["engine"]
+        if isinstance(sp.get("voice"), str) and speech.VOICE_RE.match(sp["voice"]):
+            clean["voice"] = sp["voice"]
+        if isinstance(sp.get("rate"), (int, float)) and 0.5 <= sp["rate"] <= 2.0:
+            clean["rate"] = float(sp["rate"])
+        out["speech"] = clean
     ai = data.get("ai")
     if isinstance(ai, dict):
         clean = {}
@@ -223,6 +233,7 @@ def settings():
         return jsonify(save_settings(_clean_settings(body())))
     data = load_settings()
     data["cloud_ready"] = agent.cloud_credentials_present()
+    data["speech_engine"] = speech.status()["engine"]
     return jsonify(data)
 
 
@@ -428,14 +439,42 @@ def models_delete():
 
 @app.post("/api/speak")
 def speak():
-    """Read text aloud with espeak-ng, for when the browser has no voices."""
-    text = str(body().get("text") or "").strip()[:600]
-    engine = shutil.which("espeak-ng") or shutil.which("espeak")
-    if not text or not engine:
-        return jsonify({"ok": False, "message": "No speech engine (sudo apt install espeak-ng)."}), 400
-    threading.Thread(target=subprocess.run, daemon=True, args=([engine, "-v", "en-gb", "-s", "165"],),
-                     kwargs={"input": text, "text": True, "capture_output": True, "timeout": 120}).start()
-    return jsonify({"ok": True})
+    """Read text aloud on the Pi in JARVIS's voice (Piper, else espeak-ng)."""
+    data = body()
+    if data.get("stop"):
+        speech.stop()
+        return jsonify({"ok": True})
+    if not speech.say(str(data.get("text") or "")):
+        return jsonify({"ok": False, "message": "No speech engine. Run the installer again, or sudo apt install espeak-ng."}), 400
+    return jsonify({"ok": True, "engine": speech.status()["engine"]})
+
+
+@app.route("/api/speech")
+def speech_status():
+    return jsonify(speech.status())
+
+
+# -- system settings -------------------------------------------------------
+
+@app.route("/api/system-settings")
+def system_settings():
+    return jsonify(syssettings.overview())
+
+
+@app.post("/api/system-settings/audio")
+def system_audio():
+    try:
+        return jsonify({"ok": True, "message": syssettings.set_audio_output(str(body().get("device") or ""))})
+    except (ValueError, RuntimeError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.post("/api/system-settings/browser")
+def system_browser():
+    try:
+        return jsonify({"ok": True, "message": syssettings.set_default_browser(str(body().get("browser") or ""))})
+    except (ValueError, RuntimeError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
 
 
 # -- every installed app, browsers, windows, media, reminders -------------
