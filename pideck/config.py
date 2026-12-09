@@ -25,13 +25,28 @@ DEFAULTS = {
     "hidden_apps": [],
     "favorites": ["youtube", "kodi", "retroarch", "agent"],
     "ai": {
-        "backend": "auto",          # auto (cloud, else local) | cloud | local
+        "backend": "auto",          # auto (follow chain) | cloud (Claude) | local
         "cloud_model": "claude-opus-5-5",
         "effort": "medium",
         "local_model": "qwen2.5:3b",
         "ollama_url": "http://127.0.0.1:11434",
-        "roles": {"quick": "qwen2.5:0.5b", "code": "qwen2.5-coder:1.5b", "files": "qwen2.5:1.5b"},
+        "roles": {"quick": "qwen2.5:0.5b", "code": "qwen2.5:1.5b", "files": "qwen2.5:1.5b"},
         "instant_commands": True,   # run plain commands ("open firefox", "pause", "timer 5 min") without a model
+        # Tried in order; free providers need a key in ~/.config/pideck/env (Customize > AI).
+        "chain": ["gemini", "groq", "openrouter", "mistral", "claude", "local"],
+        "provider_models": {},      # e.g. {"groq": "llama-3.3-70b-versatile"}; empty = pick automatically
+    },
+    "alerts": {
+        "enabled": True,            # watch heat, voltage, disk, memory, containers, services
+        "speak": True,
+    },
+    "housekeeping": {
+        "enabled": True,            # nightly report written by the local model; never deletes anything
+        "time": "03:30",
+    },
+    "briefing": {
+        "enabled": False,           # speak the morning briefing at this time
+        "time": "08:00",
     },
     "voice": {
         "enabled": False,           # listen for the wake word when PiDeck starts

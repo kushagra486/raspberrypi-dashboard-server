@@ -17,12 +17,13 @@ import re
 import secrets
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
-from . import (agent, appindex, apps, control, desktop, events, github, models, phone, reminders, speech,
-               storage, syssettings, tools, voice)
+from . import (agent, appindex, apps, briefing, control, desktop, events, github, housekeeper, memory, models,
+               monitor, phone, providers, reminders, speech, storage, syssettings, tools, voice)
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -185,7 +186,24 @@ def _clean_settings(data):
         url = ai.get("ollama_url")
         if isinstance(url, str) and re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?/?$", url):
             clean["ollama_url"] = url.rstrip("/")
+        chain = ai.get("chain")
+        allowed = set(providers.PROVIDERS) | {"claude", "local"}
+        if isinstance(chain, list) and chain and all(c in allowed for c in chain):
+            clean["chain"] = list(dict.fromkeys(chain))
+        pm = ai.get("provider_models")
+        if isinstance(pm, dict):
+            clean["provider_models"] = {k: v for k, v in pm.items()
+                                        if k in providers.PROVIDERS and isinstance(v, str)
+                                        and re.match(r"^[\w.:/-]{0,80}$", v) and v}
         out["ai"] = clean
+    for section, keys in (("alerts", ("enabled", "speak")), ("housekeeping", ("enabled",)),
+                          ("briefing", ("enabled",))):
+        sec = data.get(section)
+        if isinstance(sec, dict):
+            clean = {k: sec[k] for k in keys if isinstance(sec.get(k), bool)}
+            if isinstance(sec.get("time"), str) and re.match(r"^([01]\d|2[0-3]):[0-5]\d$", sec["time"]):
+                clean["time"] = sec["time"]
+            out[section] = clean
     devices = data.get("gpio_devices")
     if isinstance(devices, list):
         clean = []
@@ -232,7 +250,7 @@ def settings():
     if request.method == "POST":
         return jsonify(save_settings(_clean_settings(body())))
     data = load_settings()
-    data["cloud_ready"] = agent.cloud_credentials_present()
+    data["cloud_ready"] = agent.cloud_ready()
     data["speech_engine"] = speech.status()["engine"]
     return jsonify(data)
 
@@ -534,6 +552,75 @@ def desktop_overview():
     return jsonify(out)
 
 
+# -- AI providers, memory, housekeeping, alerts -----------------------------
+
+@app.route("/api/ai/providers")
+def ai_providers():
+    return jsonify({"providers": providers.status(), "claude": agent.cloud_credentials_present(),
+                    "chain": load_settings()["ai"]["chain"]})
+
+
+@app.post("/api/ai/keys")
+def ai_key():
+    # Typed on the Pi's own screen; stored in ~/.config/pideck/env (0600), never sent back.
+    data = body()
+    key = data.get("key")
+    try:
+        providers.save_key(str(data.get("provider")), None if key in (None, "") else key)
+    except ValueError as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+    return jsonify({"ok": True, "message": "Key saved." if key else "Key removed."})
+
+
+@app.post("/api/ai/test")
+def ai_test():
+    provider = body().get("provider")
+    if provider not in providers.PROVIDERS:
+        return jsonify({"ok": False, "message": "Unknown provider."}), 400
+    try:
+        model = providers.test(provider)
+    except providers.ProviderError as exc:
+        return jsonify({"ok": False, "message": str(exc)})
+    return jsonify({"ok": True, "message": f"Working: {model}."})
+
+
+@app.route("/api/memory")
+def memory_list():
+    return jsonify({"facts": memory.facts()})
+
+
+@app.post("/api/memory")
+def memory_change():
+    data = body()
+    try:
+        if data.get("forget"):
+            return jsonify({"ok": True, "message": memory.forget(data["forget"])})
+        return jsonify({"ok": True, "message": memory.remember(data.get("text"))})
+    except ValueError as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.route("/api/housekeeping")
+def housekeeping_get():
+    return jsonify({"report": housekeeper.report()})
+
+
+@app.post("/api/housekeeping")
+def housekeeping_run():
+    threading.Thread(target=housekeeper.run, daemon=True).start()
+    return jsonify({"ok": True, "message": "Housekeeping started; the report appears in a minute or two."})
+
+
+@app.route("/api/alerts")
+def alerts_list():
+    return jsonify({"alerts": list(monitor.recent)})
+
+
+@app.route("/api/briefing")
+def briefing_get():
+    return jsonify({"text": briefing.compose()})
+
+
 @app.post("/api/power")
 def power_do():
     # A button the user pressed (and confirmed) on the launcher itself.
@@ -636,6 +723,7 @@ def gpio_set(pin):
 def main():
     load_env_file()
     reminders.start()
+    monitor.start()
     if load_settings()["voice"]["enabled"]:
         try:
             voice.manager.start(wake=True)

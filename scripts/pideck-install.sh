@@ -121,11 +121,23 @@ if [ "$WANT_OLLAMA" -eq 1 ]; then
   if ! command -v ollama >/dev/null; then
     curl -fsSL https://ollama.com/install.sh | sh
   fi
-  # On Pis with little memory, keep one model loaded and free it soon after use.
+  # On Pis with little memory, keep one model loaded, free it soon after use,
+  # and cap what Ollama may take so the desktop stays responsive.
   if [ "$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)" -lt 6 ] && [ -d /etc/systemd/system ]; then
     sudo mkdir -p /etc/systemd/system/ollama.service.d
-    printf '[Service]\nEnvironment=OLLAMA_KEEP_ALIVE=2m\nEnvironment=OLLAMA_MAX_LOADED_MODELS=1\nEnvironment=OLLAMA_NUM_PARALLEL=1\n' \
-      | sudo tee /etc/systemd/system/ollama.service.d/pideck.conf >/dev/null
+    sudo tee /etc/systemd/system/ollama.service.d/pideck.conf >/dev/null <<'EOF'
+[Service]
+# The cloud does most AI work; the local model is a light fallback.
+# Keep it from starving the desktop: two cores, capped memory, low priority.
+Environment=OLLAMA_KEEP_ALIVE=1m
+Environment=OLLAMA_MAX_LOADED_MODELS=1
+Environment=OLLAMA_NUM_PARALLEL=1
+CPUQuota=200%
+MemoryHigh=1400M
+MemoryMax=1800M
+Nice=15
+IOSchedulingClass=idle
+EOF
     sudo systemctl daemon-reload
     sudo systemctl restart ollama 2>/dev/null || true
   fi

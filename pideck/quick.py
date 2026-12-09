@@ -11,7 +11,7 @@ import re
 import shutil
 import subprocess
 
-from . import apps, appindex, control, desktop, reminders
+from . import apps, appindex, briefing, control, desktop, memory, monitor, reminders
 
 MAX_LEN = 90
 WORD_NUMBERS = {
@@ -82,12 +82,12 @@ def handle(text):
     if not t or len(t) > MAX_LEN:
         return None
     try:
-        return _dispatch(t)
+        return _dispatch(t, text)
     except (control.Missing, ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
         return f"Couldn't do that: {exc}"
 
 
-def _dispatch(t):
+def _dispatch(t, raw=""):
     # media
     if t in {"pause", "pause music", "pause the music", "pause it", "pause video", "stop the music", "stop music"}:
         return control.media("pause")
@@ -112,6 +112,30 @@ def _dispatch(t):
     m = re.fullmatch(r"(?:set )?(?:the )?volume (?:to )?(\d{1,3})(?: ?%| percent)?", t)
     if m:
         return desktop.volume(int(m.group(1)))
+
+    # memory, briefing, alerts
+    m = re.fullmatch(r"remember (?:that )?(?P<fact>.{3,})", t)
+    if m and not re.match(r"(?:to |me )", m.group("fact")):
+        fact = m.group("fact")
+        at = raw.lower().find(fact)   # keep the user's own capitals
+        return memory.remember(raw[at:at + len(fact)] if at >= 0 else fact)
+    m = re.fullmatch(r"forget (?:that |about )(?P<what>.{3,})|forget (?P<all>everything)", t)
+    if m:
+        return memory.forget(m.group("what") or m.group("all"))
+    if re.fullmatch(r"what do you (?:remember|know about me)|(?:show |list )?(?:my )?(?:memories|notes)", t):
+        facts = memory.facts()
+        return ("Here's what I remember: " + "; ".join(f["text"] for f in facts) + ".") if facts \
+            else "Nothing yet. Say \"remember that\" and a fact."
+    if re.fullmatch(r"(?:good )?morning(?: jarvis)?|(?:give me (?:the |my )?|daily |morning )?briefing"
+                    r"|what'?s (?:up|new) today", t):
+        return briefing.compose()
+    if re.fullmatch(r"(?:any )?(?:alerts|warnings)|(?:is )?(?:everything|the pi) (?:ok|okay|alright|fine)\??"
+                    r"|any problems\??", t):
+        items = list(monitor.recent)[:3]
+        if items:
+            return "Recent alerts: " + " ".join(a["text"] for a in items)
+        problems = monitor.checks()
+        return " ".join(p[2] for p in problems) if problems else "All systems normal."
 
     # timers and reminders
     m = re.fullmatch(r"(?:set |start )?(?:a |an )?" + DURATION + r" timer", t) or \

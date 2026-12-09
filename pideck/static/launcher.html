@@ -120,6 +120,11 @@
     </header>
 
     <section class="st-section">
+      <h3>Housekeeping report</h3>
+      <div id="st-house"></div>
+    </section>
+
+    <section class="st-section">
       <h3>Drives</h3>
       <div id="st-drives"></div>
     </section>
@@ -331,16 +336,31 @@
         <legend>AI</legend>
         <label>Brain
           <select name="backend">
-            <option value="auto">Cloud, local model when offline</option>
-            <option value="cloud">Cloud only (Claude)</option>
+            <option value="auto">Free cloud AIs, then Claude, then the local model</option>
+            <option value="cloud">Claude only (local model when offline)</option>
             <option value="local">Local only (Ollama)</option>
           </select>
         </label>
+        <p class="hint">Free AI services, tried in this order. Get a free key, paste it here (it stays on
+          this Pi, in a private file), then press Test. Plain commands and timers never use AI at all.</p>
+        <div id="ai-providers" class="ai-providers"></div>
         <label>Cloud model <input name="cloud_model"></label>
         <label>Thinking effort
           <select name="effort"><option value="low">Low (faster, cheaper)</option><option value="medium">Medium</option><option value="high">High</option></select>
         </label>
         <p id="cloud-status" class="hint"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Smart features</legend>
+        <label class="check"><input type="checkbox" name="alerts_enabled"> Warn me about heat, power, disk, memory, containers and services</label>
+        <label class="check"><input type="checkbox" name="alerts_speak"> Say warnings out loud</label>
+        <label class="check"><input type="checkbox" name="housekeeping_enabled"> Nightly housekeeping report (local AI; never deletes anything)</label>
+        <label>Housekeeping time <input type="time" name="housekeeping_time"></label>
+        <label class="check"><input type="checkbox" name="briefing_enabled"> Speak a morning briefing</label>
+        <label>Briefing time <input type="time" name="briefing_time"></label>
+        <p class="hint">Things you asked me to remember (say "remember that …"):</p>
+        <ul id="memory-list" class="memory-list"></ul>
       </fieldset>
 
       <fieldset>

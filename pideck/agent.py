@@ -1,4 +1,7 @@
-"""The PiDeck agent: Claude in the cloud, a local Ollama model as fallback.
+"""The PiDeck agent: free cloud models first, then Claude, then a local model.
+
+The order is settings ai.chain (see providers.py for the free providers).
+When one can't answer (no key, rate limit, outage) the turn moves to the next.
 
 Each chat is a Session. A turn runs the model, executes the tools it calls,
 and loops until the model answers. Tools that need the user's approval pause
@@ -16,7 +19,7 @@ from pathlib import Path
 
 import anthropic
 
-from . import quick, tools
+from . import memory, providers, quick, tools
 from .config import load_settings
 
 MAX_STEPS = 15
@@ -43,7 +46,15 @@ def system_prompt():
     name = look.get("assistant_name") or "the assistant"
     user = look.get("user_name")
     address = f" The user's name is {user}." if user else ""
-    return SYSTEM_PROMPT.format(name=name, address=address)
+    return SYSTEM_PROMPT.format(name=name, address=address) + memory.prompt_section()
+
+DEFAULT_CHAIN = ["gemini", "groq", "openrouter", "mistral", "claude", "local"]
+LABELS = {"claude": "Claude", "local": "the local model"}
+
+
+def label(name):
+    return LABELS.get(name) or providers.PROVIDERS.get(name, {}).get("name", name)
+
 
 class NoCredentials(Exception):
     """No API key or `ant auth login` profile was found."""
@@ -57,6 +68,11 @@ FALLBACK_ERRORS = (
 )
 
 
+def cloud_ready():
+    """Is any cloud AI (a free provider or Claude) set up?"""
+    return cloud_credentials_present() or any(providers.has_key(p) for p in providers.PROVIDERS)
+
+
 def cloud_credentials_present():
     if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
         return True
@@ -64,7 +80,7 @@ def cloud_credentials_present():
 
 
 class ClaudeBackend:
-    name = "cloud"
+    name = "claude"
 
     def __init__(self, settings):
         self.client = anthropic.Anthropic()
@@ -171,27 +187,61 @@ class Session:
         self.id = uuid.uuid4().hex
         self.lock = threading.Lock()
         self.backend = None
-        self.transcript = []      # (role, text) pairs, used to hand a chat to the local model
+        self.transcript = []      # (role, text) pairs, used to hand a chat to another backend
         self.pending = []         # tool calls waiting for approval
         self.ready_results = []   # results already computed in the paused step
         self.order = []           # tool call ids of the paused step, in order
         self.events = []          # what happened during the current request, for the UI
+        self.tried = set()        # backends that failed during the current turn
 
     # -- backend choice -------------------------------------------------
-    def _pick_backend(self):
+    def _candidates(self):
+        """Backends to try, best first, skipping ones without keys or resting after a rate limit."""
         settings = load_settings()["ai"]
         mode = settings["backend"]
-        if mode == "local" or (mode == "auto" and not cloud_credentials_present()):
-            return OllamaBackend(settings, self.transcript)
-        return ClaudeBackend(settings)
+        if mode == "local":
+            return ["local"]
+        if mode == "cloud":
+            return ["claude", "local"]
+        out = []
+        for name in settings.get("chain") or DEFAULT_CHAIN:
+            if name in providers.PROVIDERS:
+                if providers.has_key(name) and not providers.cooling_down(name):
+                    out.append(name)
+            elif name == "claude":
+                if cloud_credentials_present():
+                    out.append(name)
+            elif name == "local":
+                out.append(name)
+        return out or ["local"]
 
-    def _fall_back(self, reason):
+    def _make(self, name):
         settings = load_settings()["ai"]
-        if settings["backend"] != "auto" or self.backend.name == OllamaBackend.name:
-            return False
-        self.backend = OllamaBackend(settings, self.transcript)
-        self.events.append({"type": "notice", "text": f"Cloud AI unavailable ({reason}); using the local model."})
-        return True
+        if name == "local":
+            return OllamaBackend(settings, self.transcript)
+        if name == "claude":
+            return ClaudeBackend(settings)
+        return providers.CompatBackend(name, system_prompt(), self.transcript)
+
+    def _switch(self, failed=None, reason=""):
+        """Move to the best backend not yet tried this turn. Returns False when none is left."""
+        if failed:
+            self.tried.add(failed)
+        for name in self._candidates():
+            if name in self.tried:
+                continue
+            try:
+                backend = self._make(name)
+            except providers.ProviderError as exc:
+                self.tried.add(name)
+                reason = exc.reason
+                continue
+            if failed:
+                self.events.append({"type": "notice",
+                                    "text": f"{label(failed)}: {reason}. Switching to {label(name)}."})
+            self.backend = backend
+            return True
+        return False
 
     # -- turns ----------------------------------------------------------
     def send(self, text):
@@ -207,10 +257,16 @@ class Session:
                                               {"role": "assistant", "content": reply}]
                 self.events.append({"type": "assistant", "text": reply})
                 return {**self._result(), "backend": "instant"}
-            if self.backend is None:
-                self.backend = self._pick_backend()
+            self.tried = set()
             self.transcript.append(("user", text))
-            self.backend.add_user_text(text)
+            ranked = self._candidates()
+            current = self.backend.name if self.backend else None
+            if current not in ranked or ranked.index(current) > 0:
+                # Unavailable now, or a better one is back (a rate limit has passed): start from the top.
+                if not self._switch():
+                    return self._result("No AI is available. Add a free key in Customize > AI, or install Ollama.")
+            else:
+                self.backend.add_user_text(text)
             return self._run()
 
     def resolve(self, decisions):
@@ -243,13 +299,21 @@ class Session:
         for _ in range(MAX_STEPS):
             try:
                 text, calls, refused = self.backend.step()
-            except FALLBACK_ERRORS as exc:
-                if self._fall_back(type(exc).__name__):
+            except providers.ProviderError as exc:
+                if self._switch(self.backend.name, exc.reason):
                     continue
-                return self._result("I can't reach the cloud AI. Check the internet connection or API key.")
+                return self._result(f"{exc}. No other AI is available right now.")
+            except FALLBACK_ERRORS as exc:
+                if self._switch(self.backend.name, type(exc).__name__):
+                    continue
+                return self._result("I can't reach any AI. Check the internet connection or API keys.")
             except ConnectionError as exc:
-                return self._result(f"{exc}. Install Ollama or switch to the cloud AI in Customize.")
+                if self._switch(self.backend.name, "unavailable"):
+                    continue
+                return self._result(f"{exc}. Add a free key in Customize > AI, or install Ollama.")
             except anthropic.APIStatusError as exc:
+                if self._switch(self.backend.name, f"error {exc.status_code}"):
+                    continue
                 return self._result(f"The AI service returned an error ({exc.status_code}). Try again shortly.")
             if text:
                 self.events.append({"type": "assistant", "text": text})

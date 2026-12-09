@@ -417,3 +417,11 @@ code { font-family: var(--mono); color: var(--accent); }
 .power-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
 .power-grid button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; font-size: 28px; }
 .power-grid button span { font-size: 14px; }
+
+.ai-providers { display: grid; gap: 10px; margin: 8px 0; }
+.ai-provider { border: 1px solid var(--accent-dim); padding: 8px 10px; display: grid; gap: 6px; }
+.ai-provider-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ai-provider-actions input { flex: 1 1 180px; min-width: 0; }
+.memory-list { margin: 4px 0; padding-left: 18px; }
+.memory-list button { padding: 0 6px; }
+.house-summary { white-space: pre-wrap; font: inherit; margin: 6px 0; }

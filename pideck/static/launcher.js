@@ -90,7 +90,7 @@ function setLink(backend) {
   const chip = document.getElementById("link-status");
   const s = state.settings;
   const local = backend ? backend === "local" : s.ai.backend === "local" || !s.cloud_ready;
-  chip.textContent = local ? "LOCAL AI" : "ONLINE";
+  chip.textContent = local ? "LOCAL AI" : backend ? `ONLINE · ${backend.toUpperCase()}` : "ONLINE";
   chip.className = "chip " + (local ? "local" : "online");
 }
 
@@ -443,6 +443,14 @@ function fillCustomize() {
   f.backend.value = s.ai.backend;
   f.cloud_model.value = s.ai.cloud_model;
   f.effort.value = s.ai.effort;
+  f.alerts_enabled.checked = s.alerts.enabled;
+  f.alerts_speak.checked = s.alerts.speak;
+  f.housekeeping_enabled.checked = s.housekeeping.enabled;
+  f.housekeeping_time.value = s.housekeeping.time;
+  f.briefing_enabled.checked = s.briefing.enabled;
+  f.briefing_time.value = s.briefing.time;
+  loadProviders();
+  loadMemories();
   const v = s.voice;
   f.voice_enabled.checked = v.enabled;
   f.wake_engine.value = v.wake_engine;
@@ -533,6 +541,9 @@ document.getElementById("customize").addEventListener("submit", async (e) => {
         backend: f.backend.value, cloud_model: f.cloud_model.value.trim(), effort: f.effort.value,
         ...roleChoices(),
       },
+      alerts: { enabled: f.alerts_enabled.checked, speak: f.alerts_speak.checked },
+      housekeeping: { enabled: f.housekeeping_enabled.checked, time: f.housekeeping_time.value || "03:30" },
+      briefing: { enabled: f.briefing_enabled.checked, time: f.briefing_time.value || "08:00" },
       voice: {
         enabled: f.voice_enabled.checked, wake_engine: f.wake_engine.value, wake_word: f.wake_word.value,
         wake_phrase: f.wake_phrase.value.trim().toLowerCase() || "hey jarvis", stt: f.stt.value,
@@ -704,6 +715,9 @@ function connectEvents() {
     else if (ev.type === "speech") setCore(ev.state === "start" ? "speaking" : "idle");
     else if (ev.type === "reminder") showReminder(ev.text);
     else if (ev.type === "reminders") refreshTicker();
+    else if (ev.type === "alert") { toast(ev.text); addMsg("notice", `⚠ ${ev.text}`); }
+    else if (ev.type === "briefing") addMsg("assistant", ev.text);
+    else if (ev.type === "housekeeping") { if (!document.getElementById("panel-storage").hidden) loadHousekeeping(); }
     else if (ev.type === "phone") { refreshPhoneChip(); if (!document.getElementById("panel-phone").hidden) loadPhone(); }
     else if (ev.type === "voice_error") { toast(ev.text); if (document.getElementById("core").classList.contains("listening")) setCore("idle"); }
   };
@@ -1103,6 +1117,7 @@ function meter(pct, hot) {
 }
 
 async function loadStorage() {
+  loadHousekeeping();
   loadDrives();
   const st = await api("/api/storage/scan");
   showScan(st);
@@ -1310,3 +1325,71 @@ document.getElementById("panel-power").addEventListener("click", async (e) => {
   const r = await api("/api/power", { method: "POST", body: { action } });
   toast(r.message);
 });
+
+// ---------- AI providers, memory, housekeeping ----------
+
+async function loadProviders() {
+  const box = document.getElementById("ai-providers");
+  const r = await api("/api/ai/providers");
+  if (!r.providers) return box.replaceChildren(el("p", { class: "hint" }, r.message || "Couldn't load the AI list."));
+  const row = (p) => {
+    const input = el("input", { type: "password", placeholder: p.has_key ? "Key saved (type to replace)" : "Paste key",
+      autocomplete: "off", spellcheck: "false", "aria-label": `${p.name} key` });
+    const result = el("span", { class: "meta" }, p.cooling_down ? "resting after a rate limit" : "");
+    const post = async (path, payload, done) => {
+      const out = await api(path, { method: "POST", body: payload });
+      result.textContent = out.message || "";
+      if (done) loadProviders();
+    };
+    return el("div", { class: "ai-provider" },
+      el("div", {}, el("strong", {}, `${p.has_key ? "✓" : "○"} ${p.name}`),
+        el("div", { class: "meta" }, p.note + (p.model ? ` Model: ${p.model}.` : ""))),
+      el("div", { class: "ai-provider-actions" },
+        input,
+        el("button", { type: "button", onclick: () => input.value.trim()
+          ? post("/api/ai/keys", { provider: p.id, key: input.value.trim() }, true)
+          : toast("Paste the key first.") }, "Save"),
+        p.has_key ? el("button", { type: "button", onclick: () => post("/api/ai/test", { provider: p.id }) }, "Test") : null,
+        p.has_key ? el("button", { type: "button", onclick: () => confirm(`Remove the ${p.name} key?`)
+          && post("/api/ai/keys", { provider: p.id, key: null }, true) }, "Remove") : null,
+        el("button", { type: "button", onclick: () => api("/api/browse", { method: "POST", body: { url: p.signup } })
+          .then((o) => toast(o.message || "Opening the sign-up page…")) }, "Get free key"),
+        result));
+  };
+  box.replaceChildren(...r.providers.map(row),
+    el("p", { class: "hint" }, `Order: ${r.chain.join(" → ")}. ${r.claude ? "Claude sign-in found." : "No Claude sign-in (optional, paid)."}`));
+}
+
+async function loadMemories() {
+  const list = document.getElementById("memory-list");
+  const r = await api("/api/memory");
+  const facts = r.facts || [];
+  list.replaceChildren(...(facts.length ? facts.map((f) => el("li", {}, f.text, " ",
+    el("button", { type: "button", "aria-label": `Forget ${f.text}`, onclick: async () => {
+      const out = await api("/api/memory", { method: "POST", body: { forget: f.id } });
+      toast(out.message); loadMemories();
+    } }, "✕"))) : [el("li", { class: "hint" }, "Nothing yet.")]));
+}
+
+async function loadHousekeeping() {
+  const box = document.getElementById("st-house");
+  const r = await api("/api/housekeeping");
+  const rep = r.report;
+  const run = el("button", { onclick: async () => {
+    const out = await api("/api/housekeeping", { method: "POST" });
+    toast(out.message);
+  } }, "Check now");
+  const ask = el("button", { onclick: () => { closePanels(); sendChat("Look at the housekeeping report and clean up what's safe to clean. Ask me before deleting anything."); } },
+    "Clean up with JARVIS");
+  if (!rep) return box.replaceChildren(el("p", { class: "hint" }, "No report yet. It runs every night, or now:"), run);
+  const f = rep.facts;
+  const when = new Date(rep.finished * 1000).toLocaleString();
+  box.replaceChildren(
+    el("p", {}, `Disk ${f.disk.used_pct}% full, ${f.disk.free} free. About ${f.cleanable_total} can be cleaned.`
+      + (f.failed_services?.length ? ` Failed: ${f.failed_services.join(", ")}.` : "")
+      + (f.log_errors?.total ? ` ${f.log_errors.total} log errors today.` : "")),
+    rep.summary ? el("pre", { class: "house-summary" }, rep.summary)
+      : el("p", { class: "hint" }, rep.summary_error ? `Local AI notes unavailable: ${rep.summary_error}` : ""),
+    el("p", { class: "meta" }, `Checked ${when}.`),
+    el("div", { class: "chips" }, run, ask));
+}

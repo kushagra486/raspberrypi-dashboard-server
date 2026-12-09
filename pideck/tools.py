@@ -6,7 +6,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import appindex, apps, control, desktop, github, models, phone, reminders, speech, storage, syssettings
+from . import (appindex, apps, briefing, control, desktop, github, housekeeper, memory, models, monitor, phone,
+               providers, reminders, speech, storage, syssettings)
 from .config import load_settings, save_settings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -446,6 +447,44 @@ TOOLS = [
             "prompt": {"type": "string"},
         }, ["role", "prompt"]),
     },
+    {
+        "name": "remember",
+        "description": ("Save a fact or preference the user wants you to keep (their name for things, "
+                        "routines, likes). Only when the user asks; they approve it on screen."),
+        "input_schema": _obj({"fact": {"type": "string"}}, ["fact"]),
+    },
+    {
+        "name": "forget",
+        "description": "Delete remembered notes that contain this text ('everything' clears them all).",
+        "input_schema": _obj({"what": {"type": "string"}}, ["what"]),
+    },
+    {
+        "name": "list_memories",
+        "description": "Everything the user asked you to remember.",
+        "input_schema": _obj({}),
+    },
+    {
+        "name": "housekeeping_report",
+        "description": ("The nightly housekeeping report: disk, space that can be cleaned, log errors, failed "
+                        "services and containers, with the local model's notes. run=true starts a fresh one "
+                        "(takes a minute or two)."),
+        "input_schema": _obj({"run": {"type": "boolean"}}),
+    },
+    {
+        "name": "daily_briefing",
+        "description": "The morning briefing: date, weather, reminders, GitHub, the Pi's health and alerts.",
+        "input_schema": _obj({}),
+    },
+    {
+        "name": "recent_alerts",
+        "description": "Recent warnings about the Pi (power, heat, disk, memory, containers, services).",
+        "input_schema": _obj({}),
+    },
+    {
+        "name": "ai_status",
+        "description": "Which AI services are set up, which is resting after a rate limit, and the fallback order.",
+        "input_schema": _obj({}),
+    },
 ]
 
 TOOL_NAMES = {t["name"] for t in TOOLS}
@@ -456,11 +495,13 @@ LOCAL_TOOLS = {
     "media_control", "volume", "set_reminder", "list_reminders", "weather", "list_windows", "window_action",
     "list_processes", "service_status", "read_logs", "run_maintenance", "run_command", "storage_report",
     "phone_status", "list_containers", "take_screenshot", "get_system_settings", "set_audio_output", "github",
+    "remember", "forget", "list_memories", "housekeeping_report", "daily_briefing", "recent_alerts",
 }
 
 
 ALWAYS_APPROVE = {"run_command", "kill_process", "type_text", "power", "disable_service", "clean_up",
-                  "apply_organize", "restart_container", "set_display", "wifi_connect", "set_timezone"}
+                  "apply_organize", "restart_container", "set_display", "wifi_connect", "set_timezone",
+                  "remember"}
 
 
 def needs_approval(name, args):
@@ -477,6 +518,8 @@ def needs_approval(name, args):
 
 def describe(name, args):
     """One line shown on the approval card."""
+    if name == "remember":
+        return f"Remember: {str(args.get('fact', ''))[:200]}"
     if name == "run_command":
         return args.get("command", "")
     if name == "clean_up":
@@ -571,10 +614,36 @@ def gpio_devices():
     return devices
 
 
+def agent_cloud_ready():
+    from .agent import cloud_credentials_present
+    return cloud_credentials_present()
+
+
 def execute(name, args):
     """Run a tool and return text for the model. Raises on bad input."""
     if name not in TOOL_NAMES:
         raise ValueError(f"Unknown tool {name}")
+    if name == "remember":
+        return memory.remember(args.get("fact"))
+    if name == "forget":
+        return memory.forget(args.get("what"))
+    if name == "list_memories":
+        facts = memory.facts()
+        return "\n".join(f"- {f['text']}" for f in facts) or "Nothing remembered yet."
+    if name == "housekeeping_report":
+        if args.get("run"):
+            import threading
+            threading.Thread(target=housekeeper.run, daemon=True).start()
+            return "Started a fresh housekeeping check; ask again in a couple of minutes for the report."
+        return UNTRUSTED + housekeeper.describe()
+    if name == "daily_briefing":
+        return briefing.compose()
+    if name == "recent_alerts":
+        items = list(monitor.recent)[:10]
+        return "\n".join(a["text"] for a in items) or "No alerts. The Pi is fine."
+    if name == "ai_status":
+        return json.dumps({"providers": providers.status(), "claude": agent_cloud_ready(),
+                           "chain": load_settings()["ai"]["chain"]})
     if name == "get_system_stats":
         from app import collect_stats
         return json.dumps(collect_stats())

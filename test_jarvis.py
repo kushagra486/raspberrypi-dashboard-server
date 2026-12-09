@@ -174,7 +174,7 @@ def test_quick_open_finds_installed_apps(isolated, monkeypatch):
 def test_instant_reply_skips_the_model(monkeypatch):
     monkeypatch.setattr(quick, "handle", lambda text: "Paused." if text == "pause" else None)
     picked = []
-    monkeypatch.setattr(agent.Session, "_pick_backend", lambda self: picked.append(1))
+    monkeypatch.setattr(agent.Session, "_make", lambda self, name: picked.append(1))
     session = agent.Session()
     result = session.send("pause")
     assert result["backend"] == "instant" and result["events"][0]["text"] == "Paused." and not picked
@@ -188,7 +188,8 @@ def test_instant_reply_skips_the_model(monkeypatch):
         def add_user_text(self, t):
             self.messages.append(t)
 
-    monkeypatch.setattr(agent.Session, "_pick_backend", lambda self: Fake())
+    monkeypatch.setattr(agent.Session, "_candidates", lambda self: ["local"])
+    monkeypatch.setattr(agent.Session, "_make", lambda self, name: Fake())
     assert agent.Session().send("pause") == {"ran": True}
 
 

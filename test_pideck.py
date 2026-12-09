@@ -72,8 +72,13 @@ def test_tool_input_validation():
 
 # -- agent loop ----------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def claude_then_local(monkeypatch):
+    """Agent tests run as if Claude is set up, with the local model behind it."""
+    monkeypatch.setattr(agent.Session, "_candidates", lambda self: ["claude", "local"])
+
 class FakeBackend:
-    name = "cloud"
+    name = "claude"
 
     def __init__(self, steps):
         self.steps = list(steps)

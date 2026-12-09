@@ -75,7 +75,7 @@ icon brings the stock taskbar back for the session.
   - a dock of favourites along the bottom
 - **Assistant**: type at the command line (or press `/`, or **Y** on a gamepad).
   - It checks the Pi's health, reads logs, restarts services, updates and cleans up the system, opens apps and switches GPIO devices.
-  - It uses Claude when the Pi is online and a local Ollama model when it isn't.
+  - It uses free cloud models when the Pi is online (see Free cloud AI below), Claude if you have it, and a local Ollama model as the last resort.
   - Shell commands and applying updates show an **Authorize / Deny** card first.
   - It can speak its replies, using the browser's voices or `espeak-ng`, and listen for "Hey Jarvis" (see Voice below).
 - **Customize** (palette icon in the dock):
@@ -129,12 +129,59 @@ gives each a job:
 | --- | --- | --- |
 | Assistant (offline) | qwen2.5:3b | qwen2.5:1.5b |
 | Quick answers | llama3.2:1b | qwen2.5:0.5b |
-| Code | qwen2.5-coder:1.5b | qwen2.5-coder:1.5b |
+| Code | qwen2.5-coder:1.5b | qwen2.5:1.5b |
 | Files (summaries, sorting) | llama3.2:1b | qwen2.5:1.5b |
 
 Customize → Local AI models shows what's installed and lets you download,
 remove or reassign models (gemma3:1b, qwen3:1.7b, llama3.2:3b and phi4-mini are
 also listed). Run `.venv/bin/python -m pideck.models setup` to set them up later.
+
+### Free cloud AI, with a local fallback
+
+The assistant runs on free API models so the Pi's CPU and memory stay free for
+you. It tries each provider in order and moves on when one is rate limited,
+out of quota or offline; a provider that hit a limit rests until its limit
+resets, then JARVIS goes back to it.
+
+| Order | Provider | Free key | Notes |
+| --- | --- | --- | --- |
+| 1 | Google Gemini (Flash) | aistudio.google.com/apikey | Largest free tier; Google may use free-tier prompts to improve its models |
+| 2 | Groq | console.groq.com/keys | Very fast; small per-minute limits, so it gets the core tool set |
+| 3 | OpenRouter | openrouter.ai/keys | Uses the `openrouter/free` router, never a paid model |
+| 4 | Mistral | console.mistral.ai/api-keys | Free "Experiment" plan |
+| 5 | Claude | — | Used if an Anthropic key or Claude login is present |
+| 6 | Local (Ollama) | — | Always last; works offline |
+
+Add keys in **Customize → AI** on the Pi's own screen: paste the key, then
+**Test**. Keys are saved to `~/.config/pideck/env` (mode 600), never in the
+repo and never shown again in the UI. Customize → AI → Backend can also pin
+JARVIS to local only.
+
+The local model is kept small and capped: on 4 GB Pis Ollama gets two cores,
+at most 1.8 GB of memory, low CPU and disk priority, and unloads after a
+minute idle. Besides being the fallback, it does the nightly housekeeping
+below, so data about your Pi stays on the Pi.
+
+### Smart features
+
+Customize → Smart features turns these on or off:
+
+- **Health alerts**: every minute PiDeck checks power (under-voltage), heat,
+  disk space, memory, failed services and unhealthy containers. Problems pop
+  up on screen and can be spoken; each kind repeats at most every 30 minutes
+  to 6 hours. Ask
+  "any alerts?" or "is everything ok?".
+- **Nightly housekeeping** (03:30 by default, only when the Pi is idle): the
+  local model reads disk use, clean-up candidates, failed services and the
+  day's log errors and writes a short report. See it under Storage →
+  Housekeeping report; **Clean up with JARVIS** asks before deleting anything.
+- **Morning briefing** (off by default): weather, reminders, GitHub, disk,
+  temperature and overnight alerts, shown and spoken at the time you pick.
+  "Good morning" or "briefing" gives it any time.
+- **Memory**: "remember that my sister is Riya", "what do you remember",
+  "forget about Riya". JARVIS uses these notes in its answers; when the model
+  itself wants to remember something, it asks you first. Notes are stored in
+  `~/.config/pideck/memory.json` and listed in Customize.
 
 ### Computer control
 

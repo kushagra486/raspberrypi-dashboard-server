@@ -71,7 +71,7 @@ def recommended(ram_gb=None):
     if ram_gb >= 7:
         return {"assistant": "qwen2.5:3b", "quick": "llama3.2:1b", "code": "qwen2.5-coder:1.5b", "files": "llama3.2:1b"}
     if ram_gb >= 3.5:
-        return {"assistant": "qwen2.5:1.5b", "quick": "qwen2.5:0.5b", "code": "qwen2.5-coder:1.5b", "files": "qwen2.5:1.5b"}
+        return {"assistant": "qwen2.5:1.5b", "quick": "qwen2.5:0.5b", "code": "qwen2.5:1.5b", "files": "qwen2.5:1.5b"}
     return {"assistant": "qwen2.5:0.5b", "quick": "qwen2.5:0.5b", "code": "qwen2.5:0.5b", "files": "qwen2.5:0.5b"}
 
 
@@ -147,12 +147,19 @@ def delete(name):
         pass
 
 
-def ask(role, prompt, system=None):
-    """One-off question to the model assigned to `role`, without tools."""
+def ask(role, prompt, system=None, light=False):
+    """One-off question to the model assigned to `role`, without tools.
+
+    light=True is for background chores: two CPU threads, and the model is
+    unloaded half a minute later so its memory goes back to the desktop.
+    """
     model = roles().get(role) or roles()["assistant"]
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+    body = {"model": model, "messages": messages, "stream": False}
+    if light:
+        body.update(keep_alive="30s", options={"num_thread": 2, "num_ctx": 2048})
     try:
-        with _request("/api/chat", {"model": model, "messages": messages, "stream": False}, timeout=600) as resp:
+        with _request("/api/chat", body, timeout=600) as resp:
             return json.load(resp)["message"]["content"]
     except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
         raise ConnectionError(f"Local model {model} unavailable: {exc}") from exc
