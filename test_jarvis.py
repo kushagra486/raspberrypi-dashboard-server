@@ -370,3 +370,17 @@ def test_jarvis_os_session_files():
     assert "Exec=/usr/local/bin/jarvis-os-session" in (root / "os" / "jarvis-os.desktop").read_text()
     install = (root / "scripts" / "jarvis-os-install.sh").read_text()
     assert "pideck-session.sh" in install and "jarvis-backup" in install
+
+
+def test_image_stage_layout():
+    root = Path(__file__).parent
+    stage = root / "os" / "image" / "stage-jarvis"
+    assert (stage / "EXPORT_IMAGE").read_text().strip() == 'IMG_SUFFIX="-jarvis-os"'
+    for script in ("prerun.sh", "01-brave/00-run.sh", "02-jarvis/00-run.sh", "02-jarvis/files/jarvis-firstboot.sh"):
+        assert (stage / script).stat().st_mode & 0o111, f"{script} must be executable"
+    build = (stage / "02-jarvis" / "00-run.sh").read_text()
+    # Passwordless sudo is only for the build, and is removed afterwards.
+    assert "090-jarvis-build" in build and "rm -f /etc/sudoers.d/090-jarvis-build" in build
+    assert "jarvis-os-install.sh" in build and "pideck-install.sh" in build
+    workflow = (root / ".github" / "workflows" / "jarvis-os-image.yml").read_text()
+    assert "./os/image/stage-jarvis" in workflow and "secrets.JARVIS_OS_PASSWORD" in workflow

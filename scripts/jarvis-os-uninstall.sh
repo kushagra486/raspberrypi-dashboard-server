@@ -12,7 +12,10 @@ elif [ -f "$LIGHTDM" ]; then
 fi
 sudo rm -f /usr/share/wayland-sessions/jarvis-os.desktop /usr/local/bin/jarvis-os-session
 if [ -d /usr/share/plymouth/themes/jarvis ]; then
-  if [ -d /usr/share/plymouth/themes/pix ]; then sudo /usr/sbin/plymouth-set-default-theme -R pix; fi
+  if [ -d /usr/share/plymouth/themes/pix ]; then
+    sudo /usr/sbin/plymouth-set-default-theme pix
+    if command -v update-initramfs >/dev/null; then sudo update-initramfs -u -k all; fi
+  fi
   sudo rm -rf /usr/share/plymouth/themes/jarvis
 fi
 rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/jarvis-os"

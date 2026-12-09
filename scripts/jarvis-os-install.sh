@@ -91,7 +91,7 @@ else
   echo "  LightDM isn't set up here; pick \"JARVIS OS\" at your login screen."
 fi
 
-if [ "$SPLASH" -eq 1 ] && [ -d "$THEMES" ]; then
+if [ "$SPLASH" -eq 1 ] && [ -d "$THEMES" ] && [ -x /usr/sbin/plymouth-set-default-theme ]; then
   step "Boot splash"
   sudo apt-get install -y --no-install-recommends python3-pil >/dev/null
   tmp="$(mktemp -d)"
@@ -99,8 +99,10 @@ if [ "$SPLASH" -eq 1 ] && [ -d "$THEMES" ]; then
   sudo install -d "$THEMES/jarvis"
   sudo install -m 644 "$tmp/splash.png" "$REPO/os/plymouth/jarvis.plymouth" "$REPO/os/plymouth/jarvis.script" "$THEMES/jarvis/"
   rm -rf "$tmp"
-  # -R rebuilds the initramfs so the splash shows from the first second.
-  sudo /usr/sbin/plymouth-set-default-theme -R jarvis
+  sudo /usr/sbin/plymouth-set-default-theme jarvis
+  # Rebuild the initramfs of every installed kernel so the splash shows from the
+  # first second (-k all, not the running kernel, so this also works in an image build).
+  if command -v update-initramfs >/dev/null; then sudo update-initramfs -u -k all; fi
 fi
 
 cat <<DONE

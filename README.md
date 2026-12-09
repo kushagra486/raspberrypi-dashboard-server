@@ -204,6 +204,45 @@ the Pi and need your on-screen approval. In-launcher installs, updates and
 service restarts use `sudo -n`, which works for the default Pi user (it has
 passwordless sudo); for other users those actions report an error.
 
+## JARVIS OS
+
+JARVIS OS turns the Pi into a JARVIS machine. It boots past a JARVIS splash
+straight into the JARVIS shell (PiDeck), running as a login session of its own,
+with no Pi taskbar or desktop underneath. Raspberry Pi OS stays underneath, so
+`apt` updates and every app keep working.
+
+**On a Pi you already have** (install PiDeck first):
+
+```bash
+scripts/jarvis-os-install.sh      # --no-splash, --no-autologin
+sudo reboot
+```
+
+- **Power** in the dock has Restart, Shut down, Sleep, Log out and Classic desktop.
+- Log out reaches the login screen, where **Raspberry Pi Desktop** is the stock
+  Pi desktop again (PiDeck no longer takes it over).
+- `scripts/jarvis-os-uninstall.sh` puts back the Pi desktop and boot splash.
+
+**As a fresh SD card image.** `.github/workflows/jarvis-os-image.yml` builds a
+Raspberry Pi OS (trixie, 64-bit) desktop image with pi-gen, using the custom
+stage in `os/image/stage-jarvis`. That stage adds:
+
+- Brave (the default browser), Chromium, Kodi, VLC, KDE Connect and the Piper voice.
+- PiDeck and JARVIS OS, set up by the same two install scripts.
+- A first-boot service that installs Ollama and JARVIS's local model once the
+  Pi is online. It needs a server running, so it can't be baked into the image.
+
+To build it:
+
+1. Add a repository secret `JARVIS_OS_PASSWORD`, the image's login password.
+2. Run **Actions → JARVIS OS image → Run workflow**. GitHub only lists a manual
+   workflow once it is on the default branch.
+3. The run takes 1–2 hours. Download the `jarvis-os-image` artifact and write the
+   `.img.xz` file with Raspberry Pi Imager.
+
+The first user gets passwordless sudo, as on a stock Pi, because the
+launcher's installs and updates use it.
+
 ## Security note
 
 There's no authentication. Anyone who can reach the port can see your Pi's
