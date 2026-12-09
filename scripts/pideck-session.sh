@@ -39,8 +39,12 @@ if [ -z "$BROWSER" ]; then
   exit 1
 fi
 
-# Reopen the launcher if it is closed, as long as the server is running.
+# Reopen the launcher if it is closed, as long as the server is running,
+# except while the classic desktop is in use (see scripts/pideck-open.sh).
+CLASSIC="${XDG_CACHE_HOME:-$HOME/.cache}/pideck/classic-desktop"
+rm -f "$CLASSIC"
 while kill -0 "$SERVER" 2>/dev/null; do
+  if [ -e "$CLASSIC" ]; then sleep 1; continue; fi
   "$BROWSER" --kiosk --app="$URL" \
     --user-data-dir="$HOME/.config/pideck/chromium" \
     --noerrdialogs --disable-infobars --no-first-run \

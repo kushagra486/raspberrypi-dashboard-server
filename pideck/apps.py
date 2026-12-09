@@ -1,6 +1,7 @@
 """App catalog: what the launcher shows, whether it's installed, and how to start it."""
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,10 +10,36 @@ CATALOG_FILE = Path(__file__).with_name("catalog.json")
 BROWSERS = ("chromium-browser", "chromium")
 
 # Started by the "Classic desktop" tile to bring back the stock Pi OS desktop.
+# Each entry lists alternatives; the first one installed is used.
 DESKTOP_COMMANDS = (
-    ["pcmanfm", "--desktop", "--profile", "LXDE-pi"],
-    ["wf-panel-pi"],
+    (["pcmanfm-pi"], ["pcmanfm", "--desktop", "--profile", "LXDE-pi"]),
+    (["wf-panel-pi"],),
 )
+# While this file exists, pideck-session.sh doesn't reopen the launcher window.
+# scripts/pideck-open.sh (the "PiDeck" menu entry) removes it.
+CLASSIC_FLAG = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "pideck" / "classic-desktop"
+KIOSK_PROFILE = Path.home() / ".config" / "pideck" / "chromium"
+
+
+def _running(name):
+    return subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", name[:15]],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def classic_desktop():
+    """Bring back the Pi OS taskbar and desktop icons and step the launcher aside."""
+    started = []
+    for options in DESKTOP_COMMANDS:
+        cmd = next((c for c in options if shutil.which(c[0])), None)
+        if cmd and not _running(cmd[0]):
+            _spawn(cmd)
+            started.append(cmd[0])
+    CLASSIC_FLAG.parent.mkdir(parents=True, exist_ok=True)
+    CLASSIC_FLAG.touch()
+    # Close the launcher window a moment after answering this request.
+    _spawn(["sh", "-c", 'sleep 1; pkill -f -- "--user-data-dir=$1"', "sh", str(KIOSK_PROFILE)])
+    return True, ("Classic desktop is back. To come back, open PiDeck from the Pi menu (System > PiDeck)."
+                  + (f" Started {', '.join(started)}." if started else ""))
 
 
 def browser():
@@ -54,8 +81,7 @@ def launch(app_id):
     if app is None:
         return False, f"Unknown app '{app_id}'."
     if app.get("builtin") == "desktop":
-        started = [c[0] for c in DESKTOP_COMMANDS if shutil.which(c[0]) and _spawn(c)]
-        return bool(started), "Started " + ", ".join(started) if started else "Desktop tools not found."
+        return classic_desktop()
     if app.get("builtin"):
         return True, f"Open the {app['name']} panel in the launcher."
     if not app["installed"]:

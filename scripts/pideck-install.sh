@@ -124,10 +124,13 @@ fi
 
 step "Starting PiDeck with the desktop"
 mkdir -p "$CONF/labwc" "$CONF/pideck"
-if [ -f "$AUTOSTART" ] && [ ! -f "$AUTOSTART.pideck-backup" ]; then
+# Back up a real (non-empty, not ours) autostart once. An empty one would hide
+# the system desktop's own startup lines, so the system file is used instead.
+if [ -s "$AUTOSTART" ] && [ ! -f "$AUTOSTART.pideck-backup" ] && ! grep -q "$MARK" "$AUTOSTART"; then
   cp "$AUTOSTART" "$AUTOSTART.pideck-backup"
 fi
-if [ -f "$AUTOSTART.pideck-backup" ]; then
+[ -f "$AUTOSTART.pideck-backup" ] && [ ! -s "$AUTOSTART.pideck-backup" ] && rm "$AUTOSTART.pideck-backup"
+if [ -s "$AUTOSTART.pideck-backup" ]; then
   base="$AUTOSTART.pideck-backup"
 elif [ -f "$SYSTEM_AUTOSTART" ]; then
   base="$SYSTEM_AUTOSTART"
@@ -140,7 +143,7 @@ fi
   while IFS= read -r line; do
     case "$line" in
       *"$MARK"*|*pideck-session.sh*) continue ;;
-      *pcmanfm*--desktop*) echo "# $line  $MARK" ;;
+      *pcmanfm-pi*|*pcmanfm*--desktop*) echo "# $line  $MARK" ;;
       *wf-panel-pi*) if [ "$KEEP_PANEL" -eq 1 ]; then echo "$line"; else echo "# $line  $MARK"; fi ;;
       *) echo "$line" ;;
     esac
@@ -148,7 +151,17 @@ fi
   echo "$REPO/scripts/pideck-session.sh &  $MARK"
 } >"$AUTOSTART.new"
 mv "$AUTOSTART.new" "$AUTOSTART"
-chmod +x "$REPO/scripts/pideck-session.sh"
+chmod +x "$REPO/scripts/pideck-session.sh" "$REPO/scripts/pideck-open.sh"
+mkdir -p "$HOME/.local/share/applications"
+cat >"$HOME/.local/share/applications/pideck.desktop" <<DESK
+[Desktop Entry]
+Type=Application
+Name=PiDeck
+Comment=Open the PiDeck launcher
+Exec=$REPO/scripts/pideck-open.sh
+Icon=applications-system
+Categories=System;
+DESK
 
 if ! command -v labwc >/dev/null; then
   cat <<MSG

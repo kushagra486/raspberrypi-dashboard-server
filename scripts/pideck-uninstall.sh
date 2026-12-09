@@ -8,11 +8,11 @@ CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 AUTOSTART="$CONF/labwc/autostart"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/pideck"
 
-if [ -f "$AUTOSTART.pideck-backup" ]; then
+if [ -s "$AUTOSTART.pideck-backup" ]; then
   mv "$AUTOSTART.pideck-backup" "$AUTOSTART"
   echo "Restored your previous $AUTOSTART"
 elif [ -f "$AUTOSTART" ] && grep -q "added by PiDeck" "$AUTOSTART"; then
-  rm "$AUTOSTART"
+  rm -f "$AUTOSTART" "$AUTOSTART.pideck-backup"
   echo "Removed $AUTOSTART; the system default desktop autostart applies again."
 else
   echo "PiDeck isn't in $AUTOSTART; nothing to change there."
@@ -26,3 +26,4 @@ fi
 pkill -f "pideck-session.sh" 2>/dev/null || true
 pkill -f "pideck.server" 2>/dev/null || true
 echo "Log out and back in (or reboot) to get the stock desktop back."
+rm -f "$HOME/.local/share/applications/pideck.desktop"

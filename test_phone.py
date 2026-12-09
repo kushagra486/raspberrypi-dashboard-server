@@ -183,3 +183,16 @@ def test_server_routes_need_token_and_toggle_bridge(monkeypatch):
 def test_phone_tools_need_no_approval_and_are_listed():
     assert {"phone_status", "phone_action"} <= tools.TOOL_NAMES
     assert not tools.needs_approval("phone_status", {})
+
+
+def test_classic_desktop_steps_launcher_aside(tmp_path, monkeypatch):
+    from pideck import apps
+    spawned = []
+    monkeypatch.setattr(apps, "CLASSIC_FLAG", tmp_path / "classic")
+    monkeypatch.setattr(apps, "_spawn", lambda cmd: spawned.append(cmd))
+    monkeypatch.setattr(apps, "_running", lambda name: name == "wf-panel-pi")
+    monkeypatch.setattr(apps.shutil, "which", lambda name: name in ("pcmanfm-pi", "wf-panel-pi", "sh"))
+    ok, msg = apps.launch("desktop")
+    assert ok and (tmp_path / "classic").exists()
+    assert ["pcmanfm-pi"] in spawned and ["wf-panel-pi"] not in spawned
+    assert spawned[-1][0] == "sh" and "pkill" in spawned[-1][2]
