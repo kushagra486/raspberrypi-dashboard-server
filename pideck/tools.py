@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import appindex, apps, control, desktop, models, phone, reminders, speech, storage, syssettings
+from . import appindex, apps, control, desktop, github, models, phone, reminders, speech, storage, syssettings
 from .config import load_settings, save_settings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -424,6 +424,16 @@ TOOLS = [
             "speak_replies": {"type": "boolean"},
         }),
     },
+    {
+        "name": "github",
+        "description": (
+            "The user's GitHub (read-only): 'notifications', 'pull_requests' (theirs and ones waiting for "
+            "their review), 'activity' (their recent pushes, issues, PRs), 'repos' (recently pushed), "
+            "'account', or 'sign_in' to open GitHub's sign-in on screen."
+        ),
+        "input_schema": _obj({"action": {"type": "string", "enum": [
+            "notifications", "pull_requests", "activity", "repos", "account", "sign_in"]}}, ["action"]),
+    },
     # -- local models --
     {
         "name": "ask_local_model",
@@ -445,7 +455,7 @@ LOCAL_TOOLS = {
     "get_system_stats", "launch_app", "find_apps", "open_installed_app", "open_url", "web_search",
     "media_control", "volume", "set_reminder", "list_reminders", "weather", "list_windows", "window_action",
     "list_processes", "service_status", "read_logs", "run_maintenance", "run_command", "storage_report",
-    "phone_status", "list_containers", "take_screenshot", "get_system_settings", "set_audio_output",
+    "phone_status", "list_containers", "take_screenshot", "get_system_settings", "set_audio_output", "github",
 }
 
 
@@ -733,6 +743,13 @@ def execute(name, args):
         save_settings(changes)
         speech.say("Voice settings updated.")
         return "Saved: " + json.dumps(changes)
+    if name == "github":
+        action = args["action"]
+        if action == "sign_in":
+            return github.sign_in()
+        fn = {"notifications": github.notifications, "pull_requests": github.pull_requests,
+              "activity": github.activity, "repos": github.repos, "account": github.account}[action]
+        return UNTRUSTED + json.dumps(fn(), default=str)[:OUTPUT_LIMIT]
     if name == "ask_local_model":
         return models.ask(args["role"], args["prompt"])[:OUTPUT_LIMIT]
     raise AssertionError(name)

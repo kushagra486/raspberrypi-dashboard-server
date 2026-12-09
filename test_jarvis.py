@@ -284,3 +284,35 @@ def test_speech_cleans_text_and_prefers_piper(tmp_path, monkeypatch):
     config.save_settings({"speech": {"engine": "espeak"}})
     monkeypatch.setattr(speech.shutil, "which", lambda n: "/usr/bin/espeak-ng" if n == "espeak-ng" else None)
     assert speech.status()["engine"] == "espeak"
+
+
+# -- catalog desktop apps and GitHub ----------------------------------------
+
+from pideck import apps, github  # noqa: E402
+
+
+def test_catalog_desktop_entries_use_the_menu_app(isolated, monkeypatch):
+    desktop_file(isolated, "com.anthropic.Claude", Name="Claude", Exec="claude-desktop %U", Icon="/nonexistent.png")
+    entry = next(a for a in apps.load_catalog() if a["id"] == "claudedesktop")
+    assert entry["installed"] and "icon_url" not in entry
+    launched = []
+    monkeypatch.setattr(appindex, "launch", lambda i: launched.append(i) or (True, "Opening Claude."))
+    assert apps.launch("claudedesktop") == (True, "Opening Claude.") and launched == ["com.anthropic.Claude"]
+    assert {"piconsole", "github"} <= {a["id"] for a in apps.load_catalog()}
+
+
+def test_github_overview_handles_signed_out(monkeypatch):
+    def fail(path, ttl=0):
+        raise github.NotSignedIn("GitHub isn't signed in on this Pi.")
+    monkeypatch.setattr(github, "_api", fail)
+    assert github.overview() == {"signed_in": False, "message": "GitHub isn't signed in on this Pi."}
+
+
+def test_github_notifications_link_to_pages(monkeypatch):
+    monkeypatch.setattr(github, "_api", lambda path, ttl=0: [{
+        "repository": {"full_name": "me/app"}, "reason": "review_requested", "updated_at": "2026-12-09T10:00:00Z",
+        "subject": {"title": "Fix login", "type": "PullRequest", "url": "https://api.github.com/repos/me/app/pulls/7"}}])
+    n = github.notifications()[0]
+    assert n["url"] == "https://github.com/me/app/pull/7" and n["title"] == "Fix login"
+    out = tools.execute("github", {"action": "notifications"})
+    assert out.startswith("Text below comes from outside")

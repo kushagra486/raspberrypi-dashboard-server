@@ -2,7 +2,7 @@
 
 const TOKEN = document.querySelector('meta[name="pideck-token"]').content;
 const MODE_LABELS = {
-  home: "Home", watch: "Watch", play: "Play", stream: "Stream",
+  home: "Home", apps: "Apps", work: "Work", watch: "Watch", play: "Play", stream: "Stream",
   ai: "AI", smart: "Smart", system: "System",
 };
 const SWATCHES = ["#35d0ff", "#ffc94a", "#ff4b4b", "#5dffb0", "#a07cff", "#e8f4ff"];
@@ -229,26 +229,54 @@ function visibleApps() {
   return state.apps.filter((a) => !hidden.has(a.id));
 }
 
+function appIcon(app) {
+  const emoji = () => el("span", { class: "icon", "aria-hidden": "true" }, app.icon || "▫️");
+  if (!app.icon_url) return emoji();
+  return el("img", { class: "logo", src: app.icon_url, alt: "", loading: "lazy",
+    onerror: (e) => e.target.replaceWith(emoji()) });
+}
+
 function tile(app) {
   return el("button", {
     class: "tile" + (app.installed ? "" : " missing"),
     title: app.note || (app.installed ? app.name : `${app.name} (not installed)`),
     onclick: () => openApp(app),
   },
-  el("span", { class: "icon", "aria-hidden": "true" }, app.icon || "▫️"),
+  appIcon(app),
   el("span", { class: "label" }, app.name),
   !app.installed && el("span", { class: "badge" }, "GET"));
 }
 
+function shownModes() {
+  const modes = state.settings.modes.filter((m) => MODE_LABELS[m]);
+  // Apps and Work arrived later; add them for settings saved before.
+  for (const m of ["work", "apps"]) if (!modes.includes(m)) modes.splice(modes.indexOf("home") + 1, 0, m);
+  return modes;
+}
+
 function renderModes() {
-  document.getElementById("modes").replaceChildren(...state.settings.modes.filter((m) => MODE_LABELS[m]).map((m) =>
+  document.getElementById("modes").replaceChildren(...shownModes().map((m) =>
     el("button", {
       role: "tab", "aria-selected": String(m === state.mode),
       onclick: () => { state.mode = m; renderModes(); renderTiles(); },
     }, MODE_LABELS[m])));
 }
 
-function renderTiles() {
+async function renderTiles() {
+  if (state.mode === "apps") {
+    if (!allApps.loaded) {
+      const inst = await api("/api/installed");
+      allApps.list = inst.apps || [];
+      allApps.groups = ["All", ...(inst.groups || []).filter((g) => allApps.list.some((a) => a.group === g))];
+      allApps.loaded = true;
+    }
+    document.getElementById("tiles").replaceChildren(...allApps.list.map((a) => tile({
+      name: a.name, note: a.comment || a.name, installed: true, icon: "▫️",
+      icon_url: a.has_icon ? `/api/installed/${encodeURIComponent(a.id)}/icon` : null,
+      desktopId: a.id,
+    })));
+    return;
+  }
   const apps = visibleApps();
   const list = state.mode === "home"
     ? apps.filter((a) => a.installed && !a.builtin)
@@ -261,7 +289,7 @@ function renderDock() {
   const apps = visibleApps();
   const favs = state.settings.favorites.map((id) => apps.find((a) => a.id === id)).filter(Boolean);
   const item = (icon, label, onclick) => el("button", { onclick, "aria-label": label }, icon, el("span", { class: "tip" }, label));
-  const extras = ["allapps", "storage", "phone", "customize", "desktop"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
+  const extras = ["allapps", "github", "storage", "phone", "customize", "desktop"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
     .filter((a) => !favs.includes(a));
   document.getElementById("dock").replaceChildren(
     ...favs.map((a) => item(a.icon, a.name, () => openApp(a))),
@@ -271,6 +299,8 @@ function renderDock() {
 }
 
 async function openApp(app) {
+  if (app.desktopId) return openInstalled({ id: app.desktopId });
+  if (app.builtin === "github") return openPanel("github");
   if (app.builtin === "agent") return document.getElementById("command-input").focus();
   if (app.builtin === "smart") return document.querySelector("#devices button")?.focus();
   if (app.builtin === "stats") return sendChat("Give me a full status report on the Pi.");
@@ -302,6 +332,7 @@ function openPanel(name) {
   if (name === "storage") loadStorage();
   if (name === "phone") loadPhone();
   if (name === "allapps") loadAllApps();
+  if (name === "github") loadGitHub();
   panel.querySelector("input, select, button:not(.close)")?.focus();
 }
 
@@ -851,6 +882,45 @@ function startTicker() {
   setInterval(renderTimers, 1000);
   setInterval(refreshTicker, 6000);
   setInterval(refreshWeather, 30 * 60 * 1000);
+}
+
+// ---------- GitHub ----------
+
+function ghAgo(iso) {
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (!isFinite(m)) return "";
+  return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+}
+
+function ghRow(left, title, url, right) {
+  return el("div", { class: "win-item" }, el("span", { class: "a" }, left), el("span", { class: "t", title }, title),
+    right ? el("span", { class: "hint" }, right) : null,
+    url ? el("button", { onclick: () => browse({ url, mode: "tab" }) }, "Open") : null);
+}
+
+async function loadGitHub() {
+  const box = document.getElementById("gh-body");
+  box.replaceChildren(el("p", { class: "hint" }, "Loading GitHub…"));
+  const d = await api("/api/github");
+  if (!d.signed_in) {
+    box.replaceChildren(
+      el("p", { class: "hint" }, d.message || "GitHub isn't signed in on this Pi."),
+      el("button", { onclick: async () => { const r = await api("/api/github/signin", { method: "POST" }); toast(r.message); } },
+        "Sign in to GitHub"));
+    return;
+  }
+  const sec = (title, rows, empty) => el("section", { class: "st-section" }, el("h3", {}, title),
+    el("div", { class: "win-list" }, ...(rows && rows.length ? rows : [el("p", { class: "hint" }, empty)])));
+  const pr = d.pull_requests || { mine: [], review_requested: [] };
+  box.replaceChildren(
+    el("p", { class: "hint" }, `Signed in as ${d.account.login}. `,
+      el("button", { onclick: () => browse({ url: "https://github.com/notifications" }) }, "Open GitHub")),
+    sec("Notifications", (d.notifications || []).map((n) => ghRow(n.repo.split("/")[1], n.title, n.url, `${n.type} · ${ghAgo(n.updated)}`)), "No notifications."),
+    sec("Waiting for your review", pr.review_requested.map((p) => ghRow(`#${p.number}`, `${p.title} (${p.repo})`, p.url, ghAgo(p.updated))), "Nothing to review."),
+    sec("Your open pull requests", pr.mine.map((p) => ghRow(`#${p.number}`, `${p.title} (${p.repo})`, p.url, (p.draft ? "draft · " : "") + ghAgo(p.updated))), "No open pull requests."),
+    sec("Recent activity", (d.activity || []).map((a) => ghRow(ghAgo(a.when), `${a.what} ${a.repo}${a.detail ? ": " + a.detail : ""}`, null)), "No recent activity."),
+    sec("Repositories", (d.repos || []).map((r) => ghRow(r.private ? "private" : "public", r.name, r.url, `pushed ${ghAgo(r.pushed)} ago`)), "No repositories."),
+  );
 }
 
 // ---------- local models ----------

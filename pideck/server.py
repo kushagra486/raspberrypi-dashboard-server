@@ -21,7 +21,7 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
-from . import (agent, appindex, apps, control, events, models, phone, reminders, speech, storage,
+from . import (agent, appindex, apps, control, events, github, models, phone, reminders, speech, storage,
                syssettings, tools, voice)
 from .config import CONFIG_DIR, load_settings, save_settings
 
@@ -585,6 +585,21 @@ def container_list():
         return jsonify(control.containers())
     except (RuntimeError, control.Missing, OSError, subprocess.SubprocessError) as exc:
         return jsonify({"ok": False, "message": str(exc)}), 503
+
+
+# -- GitHub ------------------------------------------------------------------
+
+@app.route("/api/github")
+def github_overview():
+    return jsonify(github.overview())
+
+
+@app.post("/api/github/signin")
+def github_signin():
+    try:
+        return jsonify({"ok": True, "message": github.sign_in()})
+    except (RuntimeError, OSError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
 
 
 # -- GPIO ----------------------------------------------------------------

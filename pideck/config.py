@@ -21,7 +21,7 @@ DEFAULTS = {
         "voice": False,             # speak the assistant's replies
         "boot_animation": True,
     },
-    "modes": ["home", "watch", "play", "stream", "ai", "smart", "system"],
+    "modes": ["home", "apps", "work", "watch", "play", "stream", "ai", "smart", "system"],
     "hidden_apps": [],
     "favorites": ["youtube", "kodi", "retroarch", "agent"],
     "ai": {

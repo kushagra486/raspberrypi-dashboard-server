@@ -59,34 +59,7 @@ done
 command -v chromium-browser >/dev/null || command -v chromium >/dev/null \
   || sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
 
-step "Installing JARVIS's voice (Piper, offline neural speech)"
 sudo apt-get install -y --no-install-recommends espeak-ng || true   # fallback voice
-PIPER_VERSION="2023.11.14-2"
-VOICE_BASE="https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en"
-case "$(uname -m)" in
-  aarch64) PIPER_ARCH=aarch64 ;; x86_64) PIPER_ARCH=x86_64 ;; armv7l) PIPER_ARCH=armv7l ;; *) PIPER_ARCH="" ;;
-esac
-if [ -n "$PIPER_ARCH" ] && [ ! -x "$DATA/piper/piper" ]; then
-  mkdir -p "$DATA"
-  curl -fsSL "https://github.com/rhasspy/piper/releases/download/$PIPER_VERSION/piper_linux_$PIPER_ARCH.tar.gz" \
-    | tar -xz -C "$DATA" || echo "  (couldn't download Piper; JARVIS will use espeak-ng)"
-fi
-mkdir -p "$DATA/voices"
-# British male voices; Alan is the default.
-for v in en_GB/alan/medium/en_GB-alan-medium en_GB/northern_english_male/medium/en_GB-northern_english_male-medium; do
-  name="$(basename "$v")"
-  for ext in onnx onnx.json; do
-    [ -s "$DATA/voices/$name.$ext" ] && continue
-    if curl -fsSL -o "$DATA/voices/$name.$ext.part" "$VOICE_BASE/$v.$ext"; then
-      mv -f "$DATA/voices/$name.$ext.part" "$DATA/voices/$name.$ext"
-    else
-      rm -f "$DATA/voices/$name.$ext.part"; echo "  (couldn't download voice $name)"
-    fi
-  done
-done
-if [ -x "$DATA/piper/piper" ] && [ -s "$DATA/voices/en_GB-alan-medium.onnx" ]; then
-  echo "Piper ready: $(ls "$DATA/voices" | grep -c '\.onnx$') voice(s)."
-fi
 
 if [ "$WANT_APPS" -eq 1 ]; then
   step "Installing media and game apps"
@@ -107,6 +80,16 @@ mkdir -p "$DATA"
 python3 -m venv "$DATA/venv"
 "$DATA/venv/bin/pip" install --upgrade pip >/dev/null
 "$DATA/venv/bin/pip" install -r "$REPO/requirements.txt"
+
+step "Installing JARVIS's voice (Piper, offline neural speech)"
+# piper-tts from PyPI into PiDeck's environment, then British male voices with Piper's own downloader.
+"$DATA/venv/bin/pip" install -q piper-tts || echo "  (couldn't install piper-tts; JARVIS will use espeak-ng)"
+mkdir -p "$DATA/voices"
+if [ -x "$DATA/venv/bin/piper" ]; then
+  "$DATA/venv/bin/python" -m piper.download_voices --data-dir "$DATA/voices" \
+    en_GB-alan-medium en_GB-northern_english_male-medium || echo "  (couldn't download the voices)"
+fi
+
 
 if [ "$WANT_VOICE" -eq 1 ]; then
   step "Installing offline voice input"

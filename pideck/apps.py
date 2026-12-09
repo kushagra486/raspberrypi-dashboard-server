@@ -51,13 +51,20 @@ def _resolve(value):
 
 
 def load_catalog():
+    from . import appindex
     apps = json.loads(CATALOG_FILE.read_text())
     for entry in apps:
         if "command" in entry:
             entry["command"] = [_resolve(part) for part in entry["command"]]
         if "needs" in entry:
             entry["needs"] = _resolve(entry["needs"])
-        entry["installed"] = "builtin" in entry or bool(shutil.which(entry.get("needs", "")))
+        if "desktop" in entry:
+            # An app from the Pi menu (e.g. Claude): launched and drawn from its .desktop file.
+            entry["installed"] = appindex.get(entry["desktop"]) is not None
+            if entry["installed"] and appindex.icon_path(entry["desktop"]):
+                entry["icon_url"] = f"/api/installed/{entry['desktop']}/icon"
+        else:
+            entry["installed"] = "builtin" in entry or bool(shutil.which(entry.get("needs", "")))
     return apps
 
 
@@ -84,6 +91,9 @@ def launch(app_id):
         return classic_desktop()
     if app.get("builtin"):
         return True, f"Open the {app['name']} panel in the launcher."
+    if app.get("desktop") and app["installed"]:
+        from . import appindex
+        return appindex.launch(app["desktop"])
     if not app["installed"]:
         hint = f" Install it with: sudo apt install {app['package']}" if app.get("package") else ""
         return False, f"{app['name']} isn't installed.{hint}"

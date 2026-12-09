@@ -412,3 +412,4 @@ code { font-family: var(--mono); color: var(--accent); }
   padding: 14px 22px; background: rgba(40, 28, 4, 0.95); border: 2px solid var(--warn); color: var(--fg);
   border-radius: 6px; box-shadow: 0 0 30px color-mix(in srgb, var(--warn) 50%, transparent); font-size: 1.05rem; }
 .reminder-banner button { margin-left: 14px; }
+.tile img.logo { width: calc(var(--tile) * 0.42); height: calc(var(--tile) * 0.42); object-fit: contain; }

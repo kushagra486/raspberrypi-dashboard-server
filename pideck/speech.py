@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -37,7 +38,8 @@ _generation = [0]
 
 
 def piper_binary():
-    for candidate in (PIPER_DIR / "piper", shutil.which("piper")):
+    # pip's piper-tts in PiDeck's own environment, a standalone Piper, or one on PATH.
+    for candidate in (Path(sys.executable).parent / "piper", PIPER_DIR / "piper", shutil.which("piper")):
         if candidate and os.access(candidate, os.X_OK):
             return str(candidate)
     return None

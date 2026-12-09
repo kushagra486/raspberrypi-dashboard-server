@@ -41,7 +41,7 @@ def test_catalog_ids_unique_and_modes_known():
     assert len(ids) == len(set(ids))
     assert {a["mode"] for a in catalog} <= set(config.DEFAULTS["modes"])
     for a in catalog:
-        assert "builtin" in a or a["command"], a["id"]
+        assert "builtin" in a or "desktop" in a or a["command"], a["id"]
         assert "{browser}" not in json.dumps(a)
 
 

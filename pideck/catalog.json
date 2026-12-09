@@ -35,6 +35,13 @@
    "command": ["{browser}", "--start-fullscreen", "--app=https://www.twitch.tv"], "needs": "{browser}"},
 
   {"id": "agent", "name": "AI Agent", "icon": "✨", "mode": "ai", "builtin": "agent"},
+  {"id": "claudedesktop", "name": "Claude", "icon": "🧠", "mode": "work", "desktop": "com.anthropic.Claude",
+   "note": "The Claude desktop app"},
+  {"id": "piconsole", "name": "Pi Console", "icon": "🖥️", "mode": "work",
+   "icon_url": "http://127.0.0.1:7070/icon-192.png",
+   "command": ["{browser}", "--app=http://127.0.0.1:7070"], "needs": "{browser}",
+   "note": "Your Pi dashboard: stats, Docker, database, backups"},
+  {"id": "github", "name": "GitHub", "icon": "🐙", "mode": "work", "builtin": "github"},
   {"id": "claude", "name": "Claude.ai", "icon": "🧠", "mode": "ai",
    "command": ["{browser}", "--app=https://claude.ai"], "needs": "{browser}"},
 
