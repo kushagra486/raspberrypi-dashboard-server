@@ -246,3 +246,15 @@ def test_settings_sanitized():
     assert data["ai"]["chain"] == config.DEFAULTS["ai"]["chain"]      # bad entry: whole chain refused
     assert data["briefing"]["enabled"] is True and data["briefing"]["time"] == "08:00"
     assert data["housekeeping"]["time"] == "02:15"
+
+
+def test_gather_reads_real_findings(monkeypatch):
+    from pideck import storage
+    item = storage._finding("trash", "Trash", "Files you already deleted.", 3 * 1024 ** 2, ["/x"], "empty_trash")
+    monkeypatch.setattr(storage, "findings", lambda: [item])
+    monkeypatch.setattr(storage, "system_usage", lambda: {"journal": 1024, "autoremovable_packages": 2})
+    monkeypatch.setattr(housekeeper.shutil, "which", lambda name: None)
+    monkeypatch.setattr(housekeeper.control, "containers", lambda: [], raising=False)
+    facts = housekeeper.gather()
+    assert facts["cleanable"] == [{"title": "Trash", "size": storage.human(3 * 1024 ** 2)}]
+    assert facts["system"]["autoremovable_packages"] == 2

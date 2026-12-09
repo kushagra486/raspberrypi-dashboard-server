@@ -40,8 +40,8 @@ def gather():
         found = storage.findings()
     except (OSError, RuntimeError):
         found = []
-    facts["cleanable"] = [{"title": f["title"], "size": storage.human(f["size"])} for f in found[:8]]
-    facts["cleanable_total"] = storage.human(sum(f["size"] for f in found))
+    facts["cleanable"] = [{"title": f["title"], "size": storage.human(f["bytes"])} for f in found[:8]]
+    facts["cleanable_total"] = storage.human(sum(f["bytes"] for f in found))
     try:
         sysuse = storage.system_usage()
         facts["system"] = {k: (storage.human(v) if k != "autoremovable_packages" else v) for k, v in sysuse.items()}
