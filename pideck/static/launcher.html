@@ -8,81 +8,123 @@
   <link rel="stylesheet" href="/static/launcher.css">
 </head>
 <body>
-  <div id="wallpaper"></div>
+  <div id="wallpaper" aria-hidden="true"></div>
+  <div class="scanlines" aria-hidden="true"></div>
+
+  <!-- Boot sequence, skipped with any key or when turned off in Customize -->
+  <div id="boot" class="boot" hidden>
+    <svg class="boot-ring" viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="80" class="ring-dash"/>
+      <circle cx="100" cy="100" r="60" class="ring-seg"/>
+    </svg>
+    <pre id="boot-log"></pre>
+  </div>
 
   <header class="topbar">
-    <div>
-      <div id="greeting" class="greeting"></div>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">◈</span>
+      <span id="assistant-name">JARVIS</span>
+      <span id="link-status" class="chip">STANDBY</span>
+    </div>
+    <div class="topcenter">
+      <div id="date" class="date"></div>
+    </div>
+    <div class="topright">
+      <div id="readouts" class="readouts"></div>
       <div id="clock" class="clock">--:--</div>
     </div>
-    <div id="statbar" class="statbar" aria-live="off"></div>
   </header>
 
-  <nav id="modes" class="modes" aria-label="Modes"></nav>
+  <div class="desktop">
+    <!-- Left: diagnostics and devices -->
+    <section class="column left">
+      <div class="hud-panel" id="diagnostics">
+        <h2><span>System diagnostics</span></h2>
+        <div id="gauges" class="gauges"></div>
+        <dl id="sysinfo" class="sysinfo"></dl>
+      </div>
+      <div class="hud-panel" id="devices-panel">
+        <h2><span>Devices</span></h2>
+        <div id="devices" class="devices"></div>
+      </div>
+    </section>
 
-  <main>
-    <section id="favorites-wrap">
-      <h2>Favorites</h2>
-      <div id="favorites" class="tiles"></div>
+    <!-- Centre: the assistant -->
+    <section class="column center">
+      <button id="core" class="core idle" aria-label="Talk to the assistant">
+        <svg viewBox="0 0 300 300" aria-hidden="true">
+          <defs>
+            <radialGradient id="glow">
+              <stop offset="0" stop-color="#fff" stop-opacity="0.95"/>
+              <stop offset="0.35" class="stop-accent" stop-opacity="0.85"/>
+              <stop offset="1" class="stop-accent" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <g class="r1"><circle cx="150" cy="150" r="138" class="ring-dash"/></g>
+          <g class="r2"><circle cx="150" cy="150" r="118" class="ring-seg"/></g>
+          <g class="ticks" id="ticks"></g>
+          <g class="r3"><circle cx="150" cy="150" r="88" class="ring-thin"/>
+            <path d="M150 62 A88 88 0 0 1 238 150" class="ring-arc"/>
+            <path d="M150 238 A88 88 0 0 1 62 150" class="ring-arc"/></g>
+          <circle cx="150" cy="150" r="58" class="ring-inner"/>
+          <circle cx="150" cy="150" r="46" fill="url(#glow)" class="core-glow"/>
+        </svg>
+        <span id="core-state" class="core-state">Standing by</span>
+      </button>
+
+      <div id="log" class="log" aria-live="polite"></div>
+      <div id="approvals"></div>
+
+      <form id="command" class="command">
+        <span class="prompt" aria-hidden="true">&gt;</span>
+        <input id="command-input" autocomplete="off" spellcheck="false"
+               aria-label="Command" placeholder="Ask anything, or tell me what to do…">
+        <button aria-label="Send">⏎</button>
+      </form>
+      <div class="quick" id="quick"></div>
     </section>
-    <section>
-      <h2 id="mode-title">Apps</h2>
-      <div id="tiles" class="tiles"></div>
+
+    <!-- Right: apps -->
+    <section class="column right">
+      <div class="hud-panel">
+        <h2><span>Modules</span></h2>
+        <nav id="modes" class="modes" aria-label="Modes"></nav>
+        <div id="tiles" class="tiles"></div>
+      </div>
     </section>
-  </main>
+  </div>
+
+  <footer class="dock-wrap">
+    <nav id="dock" class="dock" aria-label="Dock"></nav>
+  </footer>
 
   <div id="toast" class="toast" role="status" hidden></div>
 
-  <!-- Side panels -->
-  <aside id="panel-agent" class="panel" aria-label="AI agent" hidden>
+  <aside id="panel-customize" class="panel" aria-label="Customize" hidden>
     <header class="panel-head">
-      <h2>✨ AI Agent <small id="agent-backend"></small></h2>
-      <button class="close" data-close>✕</button>
-    </header>
-    <div id="chat" class="chat"></div>
-    <div id="approvals"></div>
-    <form id="chat-form" class="chat-form">
-      <input id="chat-input" autocomplete="off" placeholder="Ask about the Pi, or tell it what to do…">
-      <button>Send</button>
-    </form>
-  </aside>
-
-  <aside id="panel-smart" class="panel" aria-label="Devices" hidden>
-    <header class="panel-head">
-      <h2>💡 Devices</h2>
-      <button class="close" data-close>✕</button>
-    </header>
-    <div id="devices" class="tiles small"></div>
-    <p class="hint">Add GPIO devices (lamps, relays, fans) in Customize → Devices.</p>
-  </aside>
-
-  <aside id="panel-stats" class="panel" aria-label="System" hidden>
-    <header class="panel-head">
-      <h2>📊 System</h2>
-      <button class="close" data-close>✕</button>
-    </header>
-    <div id="stats-detail" class="stats-detail"></div>
-    <button id="ask-health" class="wide">Ask the agent for a health check</button>
-  </aside>
-
-  <aside id="panel-customize" class="panel wide-panel" aria-label="Customize" hidden>
-    <header class="panel-head">
-      <h2>🎨 Customize</h2>
-      <button class="close" data-close>✕</button>
+      <h2>Customize</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
     </header>
     <form id="customize">
       <fieldset>
-        <legend>Look</legend>
+        <legend>Assistant</legend>
+        <label>Assistant name <input name="assistant_name" maxlength="24"></label>
         <label>Your name <input name="user_name" maxlength="40"></label>
-        <label>Theme
-          <select name="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="auto">Follow system</option></select>
+        <label class="check"><input type="checkbox" name="voice"> Speak replies out loud</label>
+        <label class="check"><input type="checkbox" name="boot_animation"> Boot sequence on start</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Look</legend>
+        <label>HUD colour
+          <span class="swatches" id="swatches"></span>
         </label>
-        <label>Accent colour <input type="color" name="accent"></label>
-        <label>Wallpaper
+        <label>Custom colour <input type="color" name="accent"></label>
+        <label>Background
           <select name="wallpaper_preset">
-            <option value="aurora">Aurora</option><option value="sunset">Sunset</option>
-            <option value="ocean">Ocean</option><option value="forest">Forest</option>
-            <option value="midnight">Midnight</option><option value="custom">Image URL…</option>
+            <option value="grid">Holo grid</option><option value="hex">Hex mesh</option>
+            <option value="stars">Deep space</option><option value="plain">Plain</option>
+            <option value="custom">Image URL…</option>
           </select>
         </label>
         <label id="wallpaper-url-row" hidden>Image URL <input name="wallpaper_url" type="url" placeholder="https://…"></label>
@@ -90,7 +132,7 @@
           <select name="tile_size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select>
         </label>
         <label class="check"><input type="checkbox" name="clock_24h"> 24-hour clock</label>
-        <label class="check"><input type="checkbox" name="show_stats"> Show CPU / temperature bar</label>
+        <label class="check"><input type="checkbox" name="show_stats"> Readouts in the top bar</label>
       </fieldset>
 
       <fieldset>
@@ -100,7 +142,7 @@
 
       <fieldset>
         <legend>Apps</legend>
-        <p class="hint">★ adds to Favorites. Untick to hide a tile.</p>
+        <p class="hint">★ puts an app in the dock. Untick to hide it.</p>
         <div id="app-checks" class="app-checks"></div>
       </fieldset>
 
@@ -129,7 +171,7 @@
 
       <fieldset>
         <legend>Desktop</legend>
-        <label class="check"><input type="checkbox" name="keep_desktop_panel"> Keep the Pi OS taskbar under PiDeck (applies after re-running install.sh)</label>
+        <label class="check"><input type="checkbox" name="keep_desktop_panel"> Keep the Pi OS taskbar under PiDeck (applies after re-running install)</label>
       </fieldset>
 
       <div class="actions"><button type="submit">Save</button></div>

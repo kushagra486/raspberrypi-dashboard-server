@@ -44,7 +44,7 @@ command -v chromium-browser >/dev/null || command -v chromium >/dev/null \
 
 if [ "$WANT_APPS" -eq 1 ]; then
   step "Installing media and game apps"
-  for pkg in kodi vlc retroarch supertuxkart libwidevinecdm0; do
+  for pkg in kodi vlc retroarch supertuxkart libwidevinecdm0 espeak-ng; do
     sudo apt-get install -y "$pkg" || echo "  (skipped $pkg: not available)"
   done
 fi

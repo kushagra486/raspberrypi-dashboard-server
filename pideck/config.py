@@ -11,12 +11,15 @@ SETTINGS_FILE = CONFIG_DIR / "settings.json"
 DEFAULTS = {
     "appearance": {
         "theme": "dark",            # dark | light | auto
-        "accent": "#7c5cff",
-        "wallpaper": "aurora",      # preset name, or an image path/URL
+        "accent": "#35d0ff",
+        "wallpaper": "grid",        # grid | hex | stars | plain, or an https image URL
         "tile_size": "medium",      # small | medium | large
         "clock_24h": True,
         "show_stats": True,
         "user_name": "",
+        "assistant_name": "JARVIS",
+        "voice": False,             # speak the assistant's replies
+        "boot_animation": True,
     },
     "modes": ["home", "watch", "play", "stream", "ai", "smart", "system"],
     "hidden_apps": [],

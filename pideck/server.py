@@ -15,6 +15,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 from flask import Flask, abort, jsonify, render_template, request
@@ -140,11 +141,14 @@ def _clean_settings(data):
             clean["wallpaper"] = look["wallpaper"]
         if look.get("tile_size") in ("small", "medium", "large"):
             clean["tile_size"] = look["tile_size"]
-        for key in ("clock_24h", "show_stats"):
+        for key in ("clock_24h", "show_stats", "voice", "boot_animation"):
             if isinstance(look.get(key), bool):
                 clean[key] = look[key]
         if isinstance(look.get("user_name"), str):
             clean["user_name"] = look["user_name"][:40]
+        name = look.get("assistant_name")
+        if isinstance(name, str) and re.match(r"^[\w .'-]{1,24}$", name):
+            clean["assistant_name"] = name.strip()
         out["appearance"] = clean
     for key in ("modes", "hidden_apps", "favorites"):
         value = data.get(key)
@@ -208,6 +212,20 @@ def agent_approve():
         abort(400)
     session = agent.get_session(data.get("session"))
     return jsonify(session.resolve({str(k): v is True for k, v in decisions.items()}))
+
+
+# -- voice ---------------------------------------------------------------
+
+@app.post("/api/speak")
+def speak():
+    """Read text aloud with espeak-ng, for when the browser has no voices."""
+    text = str(body().get("text") or "").strip()[:600]
+    engine = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not text or not engine:
+        return jsonify({"ok": False, "message": "No speech engine (sudo apt install espeak-ng)."}), 400
+    threading.Thread(target=subprocess.run, daemon=True, args=([engine, "-v", "en-gb", "-s", "165"],),
+                     kwargs={"input": text, "text": True, "capture_output": True, "timeout": 120}).start()
+    return jsonify({"ok": True})
 
 
 # -- GPIO ----------------------------------------------------------------

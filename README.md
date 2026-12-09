@@ -62,22 +62,28 @@ installed. It never runs `rpi-update`, which installs beta firmware.
 
 ## PiDeck: a full-screen launcher with an AI agent
 
-PiDeck replaces the Pi OS desktop icons and taskbar with a TV-style launcher
-you can drive with a mouse, keyboard, remote or gamepad. Pi OS stays
-underneath, so every normal app still works, and the **Classic desktop** tile
-brings the stock taskbar back for the session.
+PiDeck replaces the Pi OS desktop icons and taskbar with a holographic HUD
+desktop, inspired by the JARVIS interface in the Iron Man films. Pi OS stays
+underneath, so every normal app still works, and the **Classic desktop** dock
+icon brings the stock taskbar back for the session.
 
-- **Modes**: Watch (YouTube, Netflix, Prime Video, Kodi, VLC, Spotify), Play
-  (RetroArch, Mednafen, SuperTuxKart, web games), Stream (Moonlight, Steam
-  Link, Xbox Cloud, Twitch), AI, Smart home and System. Tiles for apps that
-  aren't installed offer to install them.
-- **AI agent** (press `/`, or **Y** on a gamepad): checks the Pi's health,
-  reads logs, restarts services, updates and cleans up the system, opens apps
-  and switches GPIO devices. It uses Claude when the Pi is online and a local
-  Ollama model when it isn't. Shell commands and applying updates always show
-  an **Allow / Deny** card first.
-- **Customize**: theme, accent colour, wallpaper, tile size, clock, which modes
-  and apps show, favorites, AI settings, and GPIO devices (lamps, relays, fans).
+- **Desktop layout**:
+  - top status bar with the AI link state, date, clock and live readouts
+  - system diagnostic gauges (CPU, memory, storage, temperature) and GPIO devices on the left
+  - the assistant in the centre: an animated core that spins up while it thinks, turns amber when it needs your authorization, and red on errors
+  - app modules on the right (Watch, Play, Stream, AI, Smart, System)
+  - a dock of favourites along the bottom
+- **Assistant**: type at the command line (or press `/`, or **Y** on a gamepad).
+  - It checks the Pi's health, reads logs, restarts services, updates and cleans up the system, opens apps and switches GPIO devices.
+  - It uses Claude when the Pi is online and a local Ollama model when it isn't.
+  - Shell commands and applying updates show an **Authorize / Deny** card first.
+  - It can speak its replies, using the browser's voices or `espeak-ng`.
+- **Customize** (palette icon in the dock):
+  - the assistant's name (JARVIS by default) and your name
+  - spoken replies and the boot sequence
+  - HUD colour (cyan, gold, red, green, violet, white or any custom colour)
+  - background (holo grid, hex mesh, deep space, plain or an image URL)
+  - tile size, visible modes and apps, dock favourites, AI settings and GPIO devices
 
 Install it as your normal user, on Raspberry Pi OS Bookworm with the default
 labwc desktop:

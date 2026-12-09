@@ -20,15 +20,24 @@ from . import tools
 from .config import load_settings
 
 MAX_STEPS = 15
-SYSTEM_PROMPT = """You are the assistant built into PiDeck, the launcher on this Raspberry Pi.
+SYSTEM_PROMPT = """You are {name}, the assistant built into the desktop of this Raspberry Pi.
 The user talks to you from the TV or monitor the Pi is plugged into, often with a remote or gamepad,
-so keep replies short: a few sentences, no long lists unless asked.
+so keep replies short: a few sentences, no long lists unless asked. Speak like a calm, capable
+assistant with a light, dry wit.{address}
 
 You can check the Pi's health, read logs, restart services, update and clean up the system,
 open apps (streaming, games, media), and switch GPIO devices. Use tools rather than guessing
 about the Pi's state. Shell commands and applying updates wait for the user's approval on screen;
 say plainly what a command will do before you ask for it. Never ask the user to paste passwords
 or API keys into the chat."""
+
+
+def system_prompt():
+    look = load_settings()["appearance"]
+    name = look.get("assistant_name") or "the assistant"
+    user = look.get("user_name")
+    address = f" The user's name is {user}." if user else ""
+    return SYSTEM_PROMPT.format(name=name, address=address)
 
 class NoCredentials(Exception):
     """No API key or `ant auth login` profile was found."""
@@ -55,6 +64,7 @@ class ClaudeBackend:
         self.client = anthropic.Anthropic()
         self.model = settings["cloud_model"]
         self.effort = settings["effort"]
+        self.system = system_prompt()
         self.messages = []
 
     def add_user_text(self, text):
@@ -66,7 +76,7 @@ class ClaudeBackend:
             response = self.client.beta.messages.create(
                 model=self.model,
                 max_tokens=16000,
-                system=SYSTEM_PROMPT,
+                system=self.system,
                 tools=tools.TOOLS,
                 messages=self.messages,
                 output_config={"effort": self.effort},
@@ -106,7 +116,7 @@ class OllamaBackend:
     def __init__(self, settings, transcript=()):
         self.url = settings["ollama_url"].rstrip("/") + "/api/chat"
         self.model = settings["local_model"]
-        self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        self.messages = [{"role": "system", "content": system_prompt()}]
         for role, text in transcript:
             self.messages.append({"role": role, "content": text})
         self.tools = [

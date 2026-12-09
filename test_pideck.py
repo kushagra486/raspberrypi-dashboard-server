@@ -157,7 +157,7 @@ def test_settings_post_is_sanitized(client):
         "gpio_devices": [{"name": "Lamp", "pin": 17}, {"name": "Bad", "pin": 99}],
     })
     data = res.get_json()
-    assert data["appearance"]["accent"] == "#7c5cff"
+    assert data["appearance"]["accent"] == config.DEFAULTS["appearance"]["accent"]
     assert data["appearance"]["theme"] == "light"
     assert data["appearance"]["tile_size"] == "medium"
     assert data["ai"]["ollama_url"] == "http://127.0.0.1:11434"
@@ -182,3 +182,17 @@ def test_env_file_loading(tmp_path, monkeypatch):
     server.load_env_file(env)
     import os
     assert os.environ.pop("PIDECK_TEST_KEY") == "abc"
+
+
+def test_assistant_name_in_prompt_and_sanitized(client):
+    data = post(client, "/api/settings", {"appearance": {"assistant_name": "FRIDAY", "user_name": "Kush"}}).get_json()
+    assert data["appearance"]["assistant_name"] == "FRIDAY"
+    prompt = agent.system_prompt()
+    assert "You are FRIDAY" in prompt and "Kush" in prompt
+    data = post(client, "/api/settings", {"appearance": {"assistant_name": "<script>"}}).get_json()
+    assert data["appearance"]["assistant_name"] == "FRIDAY"
+
+
+def test_speak_without_engine(client, monkeypatch):
+    monkeypatch.setattr(server.shutil, "which", lambda _: None)
+    assert post(client, "/api/speak", {"text": "hello"}).status_code == 400
