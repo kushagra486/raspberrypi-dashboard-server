@@ -286,6 +286,7 @@
         Only devices on your home network with the key can connect. They see the Pi's status; they can change things only if you allow phone control below.</p>
       <label class="check"><input type="checkbox" id="ph-bridge"> Accept updates from my phone</label>
       <label class="check"><input type="checkbox" id="ph-control"> Allow phone control (RAM boost, safe clean-ups, AI mode, talking to JARVIS; JARVIS still asks before risky actions)</label>
+      <label class="check"><input type="checkbox" id="ph-mic"> Use my phone as this Pi's microphone (the NØVA app streams it; JARVIS and every app on the Pi hear the phone)</label>
       <div id="ph-bridge-info" hidden>
         <p class="hint">In NØVA: <b>Settings → PiDeck</b>. Enter this address and key:</p>
         <div id="ph-urls" class="mono"></div>
@@ -374,6 +375,7 @@
         <legend>Smart features</legend>
         <label class="check"><input type="checkbox" name="alerts_enabled"> Warn me about heat, power, disk, memory, containers and services</label>
         <label class="check"><input type="checkbox" name="alerts_speak"> Say warnings out loud</label>
+        <label class="check"><input type="checkbox" name="alerts_voltage"> Warn about a weak power supply (low voltage)</label>
         <label class="check"><input type="checkbox" name="housekeeping_enabled"> Nightly housekeeping report (local AI; never deletes anything)</label>
         <label>Housekeeping time <input type="time" name="housekeeping_time"></label>
         <label class="check"><input type="checkbox" name="briefing_enabled"> Speak a morning briefing</label>

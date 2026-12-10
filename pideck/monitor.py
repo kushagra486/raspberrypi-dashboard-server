@@ -57,7 +57,7 @@ def throttled():
 def checks():
     """[(kind, level, text)] for everything wrong right now."""
     found = []
-    flags = throttled()
+    flags = throttled() if load_settings()["alerts"].get("voltage", True) else None
     if flags is not None and flags & 0x1:
         found.append(("voltage", "critical", "The power supply voltage is too low. Use the official 27 watt "
                                              "USB-C supply, or the Pi may crash or corrupt its SD card."))

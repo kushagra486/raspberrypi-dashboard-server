@@ -40,6 +40,7 @@ DEFAULTS = {
     "alerts": {
         "enabled": True,            # watch heat, voltage, disk, memory, containers, services
         "speak": True,
+        "voltage": True,            # the low-voltage / "use the 27 watt supply" warning
     },
     "housekeeping": {
         "enabled": True,            # nightly report written by the local model; never deletes anything
@@ -67,6 +68,7 @@ DEFAULTS = {
     "phone": {
         "bridge": False,            # accept status updates from your phone on the home network
         "control": False,           # let the paired phone run RAM boost, clean-ups, AI mode and JARVIS chat
+        "mic": False,               # the phone's microphone becomes this Pi's default microphone (phonemic.py)
         "port": 8766,
     },
     "gpio_devices": [

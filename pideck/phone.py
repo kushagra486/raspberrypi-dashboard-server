@@ -11,6 +11,10 @@
      POST /phone/control  RAM boost, safe clean-ups, AI mode and JARVIS chat;
                           refused unless "Allow phone control" is on, and
                           JARVIS still asks before risky actions (phonectl.py)
+     POST /phone/mic      the phone's microphone, streamed (chunked, 16 kHz mono
+                          16-bit); it becomes the Pi's default microphone.
+                          Refused unless "Use my phone as this Pi's microphone"
+                          is on (phonemic.py)
 """
 
 import hmac
@@ -398,10 +402,13 @@ class _Handler(BaseHTTPRequestHandler):
         if addr is None:
             return
         route = self.path.split("?")[0]
-        if route not in ("/phone/push", "/phone/status", "/phone/control"):
+        if route not in ("/phone/push", "/phone/status", "/phone/control", "/phone/mic"):
             self._reply(404, {"ok": False})
             return
         if not self._key_ok(addr):
+            return
+        if route == "/phone/mic":
+            self._phone_mic()
             return
         if route != "/phone/push":
             self._phone_api(route)
@@ -421,6 +428,34 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._reply(200, {"ok": True, "pi": pi_status()})
 
+
+    def _phone_mic(self):
+        from . import phonemic
+        from .config import load_settings
+        if not load_settings()["phone"].get("mic"):
+            self._reply(403, {"ok": False, "error": "Turn on \"Use my phone as this Pi's microphone\" in PiDeck first"})
+            return
+        if "chunked" not in self.headers.get("Transfer-Encoding", "").lower():
+            self._reply(411, {"ok": False, "error": "send the audio chunked"})
+            return
+        device = _text(self.headers.get("X-PiDeck-Device"), 40) or "Phone"
+        try:
+            sid = phonemic.mic.begin(device)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            self._reply(503, {"ok": False, "error": f"Couldn't make the phone microphone: {str(exc)[:160]}"})
+            return
+        self.connection.settimeout(10)      # a phone that drops off the Wi-Fi frees the mic in 10 s
+        error = ""
+        try:
+            total = phonemic.read_chunked(self.rfile, lambda data: phonemic.mic.write(sid, data))
+        except (OSError, ValueError) as exc:
+            total, error = 0, str(exc)[:120]
+        finally:
+            phonemic.mic.end(sid)
+        try:
+            self._reply(200, {"ok": not error, "bytes": total, "error": error})
+        except OSError:
+            pass
 
     def _phone_api(self, route):
         from . import phonectl
@@ -513,7 +548,8 @@ _load_state()
 
 
 def overview(details=True):
-    return {"kde": kde_devices(details), "pushed": pushed(), "bridge": bridge.status()}
+    from . import phonemic
+    return {"kde": kde_devices(details), "pushed": pushed(), "bridge": bridge.status(), "mic": phonemic.mic.status()}
 
 
 def summary_text():
