@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="pideck-token" content="{{ token }}">
   <title>PiDeck</title>
-  <link rel="stylesheet" href="/static/launcher.css?v=7">
+  <link rel="stylesheet" href="/static/launcher.css?v=8">
 </head>
 <body>
   <div id="wallpaper" aria-hidden="true"></div>
@@ -319,6 +319,25 @@
     </section>
   </aside>
 
+  <aside id="panel-cloudflare" class="panel storage-panel" aria-label="Cloudflare" hidden>
+    <header class="panel-head">
+      <h2>Cloudflare</h2>
+      <button class="close" data-close data-icon="x" aria-label="Close"></button>
+    </header>
+    <section class="st-section">
+      <h3>Account <button id="cf-refresh" class="mini" data-icon="refresh" title="Refresh" aria-label="Refresh Cloudflare"></button></h3>
+      <div id="cf-account"></div>
+    </section>
+    <section class="st-section">
+      <h3>Workers AI</h3>
+      <div id="cf-ai"></div>
+    </section>
+    <section class="st-section">
+      <h3>Workers</h3>
+      <div id="cf-workers"></div>
+    </section>
+  </aside>
+
   <aside id="panel-github" class="panel storage-panel" aria-label="GitHub" hidden>
     <header class="panel-head">
       <h2>GitHub</h2>
@@ -519,8 +538,8 @@
     <div id="cheat-body" class="cheat-body"></div>
   </aside>
 
-  <script src="/static/icons.js?v=7"></script>
-  <script src="/static/launcher.js?v=7"></script>
-  <script src="/static/hub.js?v=7"></script>
+  <script src="/static/icons.js?v=8"></script>
+  <script src="/static/launcher.js?v=8"></script>
+  <script src="/static/hub.js?v=8"></script>
 </body>
 </html>

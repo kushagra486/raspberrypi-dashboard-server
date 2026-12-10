@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import tools, usage
+from . import cloudflare, tools, usage
 from .config import CONFIG_DIR, load_settings
 
 ENV_FILE = CONFIG_DIR / "env"
@@ -86,7 +86,8 @@ PROVIDERS = {
         "signup": "https://dash.cloudflare.com/profile/api-tokens",
         "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
         "tools": "core",
-        "note": "Daily free allowance. Enter it as ACCOUNT_ID:API_TOKEN (token with Workers AI read access).",
+        "note": "Daily free allowance. Sign in on the Cloudflare panel, or enter ACCOUNT_ID:API_TOKEN "
+                "(token with Workers AI read access).",
     },
 }
 
@@ -110,14 +111,28 @@ class ProviderError(Exception):
 
 def has_key(provider):
     p = PROVIDERS[provider]
-    return bool(os.environ.get(p["key"])) and (not p.get("account") or bool(os.environ.get(p["account"])))
+    if bool(os.environ.get(p["key"])) and (not p.get("account") or bool(os.environ.get(p["account"]))):
+        return True
+    # Cloudflare also works through the Pi's own Cloudflare sign-in (the Cloudflare panel).
+    return provider == "cloudflare" and cloudflare.signed_in_quick()
 
 
 def _base(provider):
     p = PROVIDERS[provider]
     if p.get("account"):
-        return p["base"].replace("{account}", os.environ.get(p["account"], ""))
+        account = os.environ.get(p["account"]) or (cloudflare.account_id() if provider == "cloudflare" else "")
+        return p["base"].replace("{account}", account)
     return p["base"]
+
+
+def _key(provider):
+    key = os.environ.get(PROVIDERS[provider]["key"])
+    if not key and provider == "cloudflare" and cloudflare.signed_in_quick():
+        try:
+            key = cloudflare.token()
+        except (RuntimeError, OSError, ValueError) as exc:
+            raise ProviderError(provider, f"Cloudflare sign-in: {exc}", 600) from exc
+    return key
 
 
 def cooling_down(provider):
@@ -172,8 +187,7 @@ def save_key(provider, key):
 # -- HTTP -------------------------------------------------------------------
 
 def _request(provider, path, body=None, timeout=60):
-    p = PROVIDERS[provider]
-    key = os.environ.get(p["key"])
+    key = _key(provider)
     if not key:
         raise ProviderError(provider, "no API key")
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "PiDeck"}
@@ -189,6 +203,8 @@ def _request(provider, path, body=None, timeout=60):
                 usage.record(provider, tokens, resp.headers)
             return data
     except urllib.error.HTTPError as exc:
+        if provider == "cloudflare" and exc.code in (401, 403):
+            cloudflare.forget_cache()        # a stale sign-in token: ask wrangler for a fresh one next time
         if path == "/chat/completions":
             usage.record(provider, headers=exc.headers, limited=exc.code == 429)
         detail = ""
@@ -245,6 +261,8 @@ def status():
         out.append({
             "id": pid, "name": p["name"], "signup": p["signup"], "note": p["note"],
             "has_key": has_key(pid), "in_chain": pid in ai.get("chain", []),
+            "via": ("Cloudflare sign-in" if pid == "cloudflare" and not os.environ.get(p["key"])
+                    and has_key(pid) else None),
             "cooling_down": cooling_down(pid),
             "model": (ai.get("provider_models") or {}).get(pid) or p.get("model") or _models.get(pid),
         })

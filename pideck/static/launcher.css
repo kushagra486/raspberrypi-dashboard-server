@@ -822,3 +822,7 @@ h2::after { order: 2; }
   .cx-toggles { grid-template-columns: repeat(2, 1fr); }
 }
 .chip { white-space: nowrap; }
+
+/* v8: Cloudflare panel */
+#panel-cloudflare select { margin: 8px 0 0; }
+#panel-cloudflare .st-section > div > .gh-acts { margin-top: 10px; }

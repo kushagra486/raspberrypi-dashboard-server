@@ -367,6 +367,7 @@ function openPanel(name) {
   if (name === "allapps") loadAllApps();
   if (name === "github") loadGitHub();
   if (name === "connect") loadConnect();
+  if (name === "cloudflare") loadCloudflare();
   if (name === "airouter") loadRouter();
   panel.querySelector("input, select, button:not(.close)")?.focus();
 }
@@ -1347,6 +1348,7 @@ const NAV = [
   { id: "phone", icon: "phone", label: "Phone", go: () => openPanel("phone") },
   { id: "storage", icon: "drive", label: "Storage", go: () => openPanel("storage") },
   { id: "github", icon: "git", label: "GitHub", go: () => openPanel("github") },
+  { id: "cloudflare", icon: "cloud", label: "Cloudflare", go: () => openPanel("cloudflare") },
   { id: "cheatsheet", icon: "book", label: "Cheat sheet", go: () => openPanel("cheatsheet") },
   { id: "customize", icon: "sliders", label: "Customize", go: () => openPanel("customize") },
   { id: "power", icon: "power", label: "Power", go: () => openPanel("power"), end: true },
@@ -1359,7 +1361,7 @@ function buildRail() {
     el("span", { class: "rail-glow", "aria-hidden": "true" }),
     ...NAV.map((n, i) => el("button", {
       class: "rail-item" + (n.end ? " end" : ""), "data-nav": n.id, "aria-label": n.label,
-      title: `${n.label}  (Alt+${(i + 1) % 10})`, onclick: n.go,
+      title: i < 10 ? `${n.label}  (Alt+${(i + 1) % 10})` : n.label, onclick: n.go,
     }, icon(n.icon), el("span", { class: "rail-label" }, n.label))));
   markRail("home");
 }
@@ -1379,7 +1381,7 @@ function markRail(id) {
   if (glow) glow.style.opacity = current ? "1" : "0";
 }
 
-const PANEL_ICONS = { storage: "drive", allapps: "grid", power: "power", airouter: "route", github: "git", connect: "wifi",
+const PANEL_ICONS = { storage: "drive", allapps: "grid", power: "power", airouter: "route", github: "git", connect: "wifi", cloudflare: "cloud",
   phone: "phone", customize: "sliders", cheatsheet: "book" };
 function decoratePanels() {
   for (const [id, name] of Object.entries(PANEL_ICONS)) {
@@ -1458,6 +1460,11 @@ const CHEATS = [
     ["GitHub (menu) → Actions", "Every recent workflow run: open it, re-run it, re-run only the failed jobs, or cancel it."],
     ["GitHub (menu) → History", "Recent commits, for all your watched repos or one."],
     ["GitHub (menu) → Settings", "Account, git name and email, https or ssh, which repos to watch, the home card, sign out."],
+  ] },
+  { id: "cloudflare", icon: "cloud", title: "Cloudflare", items: [
+    ["Cloudflare (menu) → Sign in", "Opens Cloudflare's sign-in on the Pi; press Allow in the browser. No key to copy."],
+    ["Workers AI", "Once signed in, JARVIS can use Cloudflare's free daily AI allowance (shown in AI usage)."],
+    ["Workers", "Your Workers, newest first, with the NØVA app's Worker health and a dashboard link."],
   ] },
   { id: "day", icon: "clock", title: "Everyday", items: [
     ['"set a timer for 10 minutes"', "Timers show at the top of the screen."],
@@ -1630,7 +1637,7 @@ async function loadProviders() {
     };
     return el("div", { class: "ai-provider" },
       el("div", {}, el("strong", {}, `${p.has_key ? "✓" : "○"} ${p.name}`),
-        el("div", { class: "meta" }, p.note + (p.model ? ` Model: ${p.model}.` : ""))),
+        el("div", { class: "meta" }, (p.via ? `Connected through your ${p.via}. ` : "") + p.note + (p.model ? ` Model: ${p.model}.` : ""))),
       el("div", { class: "ai-provider-actions" },
         input,
         el("button", { type: "button", onclick: () => input.value.trim()

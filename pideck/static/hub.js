@@ -557,6 +557,66 @@ for (const id of ["qs-wifi", "qs-bt", "qs-vol"]) document.getElementById(id).add
 
 // ---------- start ----------
 
+// ---------- Cloudflare: account, Workers AI, Workers ----------
+// The sign-in lives with wrangler on the Pi; this page never sees a token.
+
+async function loadCloudflare(refresh) {
+  const acct = document.getElementById("cf-account");
+  if (!hub.cf || refresh) acct.replaceChildren(el("p", { class: "hint" }, "Checking Cloudflare…"));
+  hub.cf = await api("/api/cloudflare" + (refresh ? "?refresh=1" : ""));
+  renderCloudflare();
+}
+
+function renderCloudflare() {
+  const d = hub.cf || {};
+  const acct = document.getElementById("cf-account"), ai = document.getElementById("cf-ai"),
+    wk = document.getElementById("cf-workers");
+  const signIn = el("button", { type: "button", onclick: async () => {
+    const r = await cx("/api/cloudflare/signin", {});
+    if (r.ok) setTimeout(() => loadCloudflare(true), 30000);
+  } }, "Sign in to Cloudflare");
+  if (!d.signed_in) {
+    acct.replaceChildren(el("p", { class: "hint" }, d.message || "Not signed in."),
+      d.installed === false ? null : el("div", { class: "gh-acts" }, signIn), el("p", { class: "hint" },
+        "Cloudflare's page opens in the Pi's browser; press Allow, then Refresh here."));
+    ai.replaceChildren(el("p", { class: "hint" }, "Sign in to let JARVIS use Workers AI's free daily allowance."));
+    wk.replaceChildren();
+    return;
+  }
+  const accounts = d.accounts || [];
+  const picker = accounts.length > 1 ? el("select", { "aria-label": "Cloudflare account", onchange: async (e) => {
+    await cx("/api/cloudflare/account", { account: e.target.value }); loadCloudflare(true);
+  } }, ...accounts.map((a) => el("option", { value: a.id, ...(a.id === d.account ? { selected: "" } : {}) }, a.name))) : null;
+  acct.replaceChildren(
+    el("div", { class: "gh-row" }, icon("cloud"), el("div", { class: "gh-main" },
+      el("div", { class: "gh-title" }, d.email || "Signed in"),
+      el("div", { class: "gh-sub" }, (accounts.find((a) => a.id === d.account) || {}).name || ""))),
+    picker,
+    el("div", { class: "gh-acts" },
+      el("button", { type: "button", onclick: () => openUrl(d.dashboard) }, "Open dashboard"),
+      el("button", { type: "button", class: "warn-btn", onclick: async () => {
+        if (!confirm("Sign out of Cloudflare on this Pi? JARVIS stops using Workers AI until you sign in again.")) return;
+        await cx("/api/cloudflare/signout", {}); loadCloudflare(true);
+      } }, "Sign out")),
+    ...(d.problems || []).map((m) => el("p", { class: "hint" }, m)));
+  ai.replaceChildren(el("p", { class: "hint" }, "JARVIS can use Cloudflare's free daily allowance with this sign-in. It's in the AI chain; its usage shows on Home."),
+    el("div", { class: "gh-acts" },
+      el("button", { type: "button", onclick: () => cx("/api/ai/test", { provider: "cloudflare" }) }, "Test Workers AI")));
+  const items = d.workers?.items || [];
+  wk.replaceChildren(...(items.length ? items.map((w) => el("div", { class: "gh-row" },
+    el("span", { class: "rdot " + (w.health ? (w.health.ok ? "ok" : "fail") : "skip") }),
+    el("div", { class: "gh-main" },
+      el("div", { class: "gh-title" }, w.name + (w.nova ? " · NØVA" : "")),
+      el("div", { class: "gh-sub" }, [w.modified ? `changed ${since(w.modified)} ago` : "",
+        w.health ? (w.health.ok ? "healthy" : "not answering") : ""].filter(Boolean).join(" · "))),
+    el("div", { class: "gh-acts" },
+      w.url ? el("button", { type: "button", onclick: () => openUrl(w.url) }, "Open") : null,
+      el("button", { type: "button", onclick: () => openUrl(w.dashboard) }, "Dashboard"))))
+    : [el("p", { class: "hint" }, "No Workers on this account yet.")]));
+}
+
+document.getElementById("cf-refresh")?.addEventListener("click", () => loadCloudflare(true));
+
 (async function startHub() {
   while (!state.settings) await new Promise((r) => setTimeout(r, 100));   // launcher.js loads settings first
   setupSearch();

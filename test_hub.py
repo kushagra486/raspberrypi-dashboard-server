@@ -232,3 +232,80 @@ def test_a_network_with_several_access_points_counts_as_connected(monkeypatch):
     nets = syssettings.wifi_networks()["in_range"]
     assert nets[0] == {"ssid": "Home", "active": True, "signal": 80, "secure": True, "saved": True}
     assert len(nets) == 2
+
+
+# -- Cloudflare ----------------------------------------------------------------
+
+from pideck import cloudflare  # noqa: E402
+
+ACCT = "0123456789abcdef0123456789abcdef"
+
+
+def test_whoami_parses_accounts_and_rejects_a_logged_out_answer():
+    me = cloudflare.parse_whoami(json.dumps({"loggedIn": True, "authType": "OAuth Token", "email": "a@b.c",
+                                             "accounts": [{"name": "Mine", "id": ACCT}, {"name": "bad", "id": "x"}]}))
+    assert me == {"email": "a@b.c", "auth": "OAuth Token", "accounts": [{"id": ACCT, "name": "Mine"}]}
+    with pytest.raises(cloudflare.NotSignedIn):
+        cloudflare.parse_whoami('{"loggedIn":false}')
+
+
+def test_token_parse_takes_only_the_token_field():
+    assert cloudflare.parse_token('banner\n{"type": "oauth", "token": "' + "t" * 40 + '"}') == "t" * 40
+    assert cloudflare.parse_token('{"type": "oauth"}') is None
+    assert cloudflare.parse_token("Not logged in") is None
+
+
+def test_workers_ai_uses_the_wrangler_sign_in_when_no_key_is_saved(monkeypatch):
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    assert not providers.has_key("cloudflare")
+    config.save_settings({"cloudflare": {"account_id": ACCT, "signed_in": True}})
+    monkeypatch.setattr(cloudflare, "wrangler_path", lambda: "/usr/bin/wrangler")
+    monkeypatch.setattr(cloudflare, "token", lambda: "oauth-token-" + "x" * 20)
+    assert providers.has_key("cloudflare")
+    assert ACCT in providers._base("cloudflare")
+    assert providers._key("cloudflare").startswith("oauth-token-")
+    row = next(p for p in providers.status() if p["id"] == "cloudflare")
+    assert row["via"] == "Cloudflare sign-in"
+    config.save_settings({"cloudflare": {"signed_in": False}})
+    assert not providers.has_key("cloudflare")
+
+
+def test_cloudflare_overview_never_sends_the_token(client, monkeypatch):
+    monkeypatch.setattr(cloudflare, "wrangler_path", lambda: "/usr/bin/wrangler")
+    monkeypatch.setattr(cloudflare, "whoami", lambda: {"email": "a@b.c", "auth": "", "accounts": [{"id": ACCT, "name": "Mine"}]})
+    monkeypatch.setattr(cloudflare, "token", lambda: "SECRET-TOKEN-VALUE-123456")
+    calls = []
+
+    def fake_api(path, ttl=60):
+        calls.append(path)
+        if path.endswith("/subdomain"):
+            return {"subdomain": "kush"}
+        return [{"id": "other", "modified_on": "2026-12-01T00:00:00Z"},
+                {"id": cloudflare.NOVA_WORKER, "modified_on": "2026-11-01T00:00:00Z"},
+                {"id": "Bad Name!"}]
+    monkeypatch.setattr(cloudflare, "_api", fake_api)
+    monkeypatch.setattr(cloudflare, "_health", lambda url: {"ok": True, "detail": "ok"})
+    cloudflare.forget_cache()
+    d = client.get("/api/cloudflare", headers={"Host": f"127.0.0.1:{server.PORT}"}).get_json()
+    assert d["signed_in"] and d["account"] == ACCT
+    names = [w["name"] for w in d["workers"]["items"]]
+    assert names == [cloudflare.NOVA_WORKER, "other"]           # NØVA first, bad names dropped
+    assert d["workers"]["items"][0]["url"] == f"https://{cloudflare.NOVA_WORKER}.kush.workers.dev"
+    assert "SECRET-TOKEN" not in json.dumps(d)
+    assert config.load_settings()["cloudflare"]["signed_in"] is True
+
+
+def test_cloudflare_writes_need_the_token_and_a_real_account(client, monkeypatch):
+    h = {"Host": f"127.0.0.1:{server.PORT}"}
+    for path in ("/api/cloudflare/signin", "/api/cloudflare/signout", "/api/cloudflare/account"):
+        assert client.post(path, headers=h, json={}).status_code in (401, 403)
+    monkeypatch.setattr(cloudflare, "whoami", lambda: {"email": "", "auth": "", "accounts": [{"id": ACCT, "name": "Mine"}]})
+    r = client.post("/api/cloudflare/account", headers={**h, **TOKEN}, json={"account": "f" * 32})
+    assert r.status_code == 400
+    r = client.post("/api/cloudflare/account", headers={**h, **TOKEN}, json={"account": ACCT})
+    assert r.status_code == 200 and config.load_settings()["cloudflare"]["account_id"] == ACCT
+
+
+def test_the_page_settings_cannot_set_the_cloudflare_section():
+    assert "cloudflare" not in server._clean_settings({"cloudflare": {"account_id": ACCT, "signed_in": True}})
