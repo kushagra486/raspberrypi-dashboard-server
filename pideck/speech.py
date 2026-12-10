@@ -124,7 +124,7 @@ def _pause_listening(paused):
         pass
 
 
-def _run(text, generation):
+def _run(text, generation, then=None):
     info = status()
     if not info["engine"]:
         return
@@ -153,10 +153,16 @@ def _run(text, generation):
             _current[:] = [p for p in _current if p.poll() is None]
         _pause_listening(False)
         events.publish({"type": "speech", "state": "end"})
+        if then and generation == _generation[0]:
+            try:
+                then()
+            except Exception:  # a follow-up must never break speech
+                pass
 
 
-def say(text, interrupt=True):
-    """Speak in the background. Returns False when there's nothing to say or no engine."""
+def say(text, interrupt=True, then=None):
+    """Speak in the background. Returns False when there's nothing to say or no engine.
+    `then` runs after the speech ends (unless something else interrupted it)."""
     text = clean(text)
     if not text or not status()["engine"]:
         return False
@@ -164,5 +170,5 @@ def say(text, interrupt=True):
         stop()
     with _lock:
         generation = _generation[0]
-    threading.Thread(target=_run, args=(text, generation), daemon=True, name="speech").start()
+    threading.Thread(target=_run, args=(text, generation, then), daemon=True, name="speech").start()
     return True

@@ -150,21 +150,26 @@ function pickVoice() {
     || voices.find((v) => v.lang === "en-GB") || voices.find((v) => v.lang.startsWith("en")) || null;
 }
 
-function speak(text) {
-  if (!state.settings.appearance.voice || !text) return;
+// spoken: the question was spoken, so the answer is always said aloud (hands-free).
+// listen: JARVIS asked a yes/no question, so the mic opens again once it has finished talking.
+function speak(text, { spoken = false, listen = false } = {}) {
+  if (!(state.settings.appearance.voice || spoken) || !text) return;
   // JARVIS's own voice, made on the Pi (Piper's British male voice, else espeak-ng).
   // The server pauses the wake word while it talks and sends "speech" events.
   if (state.settings.speech_engine) {
-    api("/api/speak", { method: "POST", body: { text } });
+    api("/api/speak", { method: "POST", body: { text, listen_after: listen } });
     return;
   }
-  const voice = pickVoice();
-  if (!voice) return;
+  const picked = pickVoice();
+  if (!picked) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.voice = voice; u.rate = 1.02; u.pitch = 0.9;
+  u.voice = picked; u.rate = 1.02; u.pitch = 0.9;
   u.onstart = () => { setCore("speaking"); pauseVoice(true); };
-  u.onend = u.onerror = () => { setCore("idle"); pauseVoice(false); };
+  u.onend = u.onerror = () => {
+    setCore("idle"); pauseVoice(false);
+    if (listen && voice.state === "standby") api("/api/voice/listen", { method: "POST" });
+  };
   speechSynthesis.speak(u);
 }
 
@@ -382,7 +387,8 @@ function showResult(r, thinking) {
   const pending = r.pending || [];
   renderApprovals(pending);
   setCore(pending.length ? "alert" : (r.events || []).some((e) => e.type === "notice") && !said.length ? "error" : "idle");
-  speak(said.join(" "));
+  if (pending.length) said.push(`I need your OK to run: ${pending.map((p) => p.summary).join("; ").slice(0, 200)}. Say yes or no.`);
+  speak(said.join(" "), { spoken: !!r.voice, listen: !!r.expect_reply });
 }
 
 function renderApprovals(pending) {

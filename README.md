@@ -120,6 +120,28 @@ For everything: `scripts/pideck-install.sh --apps --models --voice`.
 - Customize → Voice sets the wake engine (openWakeWord, or a Vosk phrase of
   your own), speech engine (Vosk or Whisper), sensitivity and microphone.
 
+#### Hands-free commands
+
+These work instantly and offline, with no AI model. A spoken question is
+always answered aloud. If no launcher page is open, the Pi still answers
+through its speaker.
+
+| Say | Does |
+| --- | --- |
+| "shut down", "restart the Pi", "log out" | Asks "…? Say yes or no.", then listens again without the wake word. Nothing happens without a spoken yes within 30 seconds. |
+| "yes" / "no" | Also answers JARVIS's approval cards. |
+| "bluetooth on/off", "connect my DiscoBar", "disconnect X1", "bluetooth devices" | Bluetooth power, and paired speakers or headphones. |
+| "wifi on", "am I online", "what's my IP", "connect to wifi Home" | Wi-Fi. Turning Wi-Fi off or switching networks asks first. |
+| "switch sound to HDMI", "fix the sound", "what's the volume", "max volume" | Sound output. "Fix the sound" also repairs the HDMI speaker being missed at boot; this runs once by itself at start-up. |
+| "screen off/on", "brightness 60", "dimmer", "what resolution" | Screen. Any later voice command turns the screen back on. |
+| "new tab", "close tab", "go back", "scroll down", "zoom in", "full screen" | Keys for the window in front (the browser). |
+| "close Firefox" | Asks first. |
+| "play lo-fi beats", "skip ahead 30 seconds", "rewind 10 seconds" | Music and video. Plus the usual pause, next, volume up and mute commands. |
+| "what time is it", "what's the date", "how hot is the Pi", "system status" | Quick answers. |
+
+"Hey Friday", "Hey JARVIS" and "NØVA" in front of a command are all fine.
+From the phone, shutdown, restart and log-out are refused: say them at the Pi.
+
 ### Local AI models
 
 `--models` pulls small open models from Ollama, picked by the Pi's RAM, and

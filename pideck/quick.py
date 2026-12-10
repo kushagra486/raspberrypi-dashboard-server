@@ -11,7 +11,7 @@ import re
 import shutil
 import subprocess
 
-from . import apps, appindex, briefing, control, desktop, memory, monitor, reminders
+from . import apps, appindex, briefing, control, desktop, handsfree, memory, monitor, reminders
 
 MAX_LEN = 90
 WORD_NUMBERS = {
@@ -26,7 +26,7 @@ ENGINE_WORDS = {"youtube": "youtube", "google": "google", "wikipedia": "wikipedi
                 "maps": "maps", "google maps": "maps", "duckduckgo": "duckduckgo", "images": "images",
                 "news": "news", "github": "github", "amazon": "amazon", "reddit": "reddit"}
 BROWSER_WORDS = {"chromium": "chromium", "chrome": "chromium", "brave": "brave", "firefox": "firefox"}
-POLITE = re.compile(r"^(?:(?:hey |ok |okay )?jarvis[, ]+)?(?:please |can you |could you |would you )?(.*?)[.!?]*(?: please)?$")
+POLITE = re.compile(r"^(?:(?:hey |ok |okay )?(?:jarvis|friday|nova)[, ]+)?(?:please |can you |could you |would you )?(.*?)[.!?]*(?: please)?$")
 
 
 def _seconds(n, unit):
@@ -76,13 +76,18 @@ def _open(target, browser=None):
     return None
 
 
-def handle(text):
-    """Return a reply if `text` is a simple command we can do right now, else None."""
+clean = _clean
+
+
+def handle(text, origin="pi"):
+    """Return a reply if `text` is a simple command we can do right now, else None.
+    origin is "pi" or "phone" (spoken at the phone: it can't start a shutdown)."""
     t = _clean(text)
     if not t or len(t) > MAX_LEN:
         return None
+    handsfree.wake_screen()
     try:
-        return _dispatch(t, text)
+        return handsfree.dispatch(t, origin) or _dispatch(t, text)
     except (control.Missing, ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
         return f"Couldn't do that: {exc}"
 

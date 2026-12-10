@@ -21,7 +21,7 @@ from pathlib import Path
 
 import anthropic
 
-from . import events, memory, providers, quick, router, speech, speed, tools
+from . import events, handsfree, memory, providers, quick, router, speech, speed, tools
 from .config import load_settings
 
 MAX_STEPS = 15
@@ -232,6 +232,7 @@ class Session:
         self.backend = None
         self.transcript = []      # (role, text) pairs, used to hand a chat to another backend
         self.pending = []         # tool calls waiting for approval
+        self.origin = "pi"        # "phone" for questions asked through the NØVA app
         self.ready_results = []   # results already computed in the paused step
         self.order = []           # tool call ids of the paused step, in order
         self.events = []          # what happened during the current request, for the UI
@@ -301,13 +302,18 @@ class Session:
 
     # -- turns ----------------------------------------------------------
     def send(self, text, voice=False):
+        said = quick.clean(text)
+        if self.pending and (handsfree.is_yes(said) or handsfree.is_no(said)):
+            # Hands-free: a spoken "yes" or "no" answers the approval card.
+            ok = handsfree.is_yes(said)
+            return self.resolve({p["id"]: ok for p in list(self.pending)})
         with self.lock:
             if self.pending:
                 return self._result("Answer the pending approval first.")
             self.events = []
             self.cancel.clear()
             self.voice = bool(voice)
-            reply = quick.handle(text) if load_settings()["ai"].get("instant_commands", True) else None
+            reply = quick.handle(text, self.origin) if load_settings()["ai"].get("instant_commands", True) else None
             if reply:
                 self.transcript += [("user", text), ("assistant", reply)]
                 if self.backend is not None:
@@ -487,7 +493,21 @@ class Session:
             "voice": self.voice,
             "events": events,
             "pending": [{k: p[k] for k in ("id", "name", "summary", "reason")} for p in self.pending],
+            # JARVIS asked a yes/no question: listen again after it speaks, no wake word needed.
+            "expect_reply": bool(self.pending) or handsfree.expecting(),
         }
+
+
+def spoken_text(result):
+    """What to say aloud for a chat result, approval questions included."""
+    said = [e["text"] for e in result.get("events", []) if e.get("type") == "assistant" and e.get("text")]
+    pending = result.get("pending") or []
+    if pending:
+        what = "; ".join(p["summary"] for p in pending)[:200]
+        said.append(f"I need your OK to run: {what}. Say yes or no.")
+    elif not said:
+        said = [e["text"] for e in result.get("events", []) if e.get("type") == "notice" and e.get("text")][:1]
+    return " ".join(said)
 
 
 _sessions = {}
@@ -499,6 +519,7 @@ def abort_all():
     with _sessions_lock:
         sessions = list(_sessions.values())
     turns = sum(1 for s in sessions if s.abort())
+    handsfree.cancel()
     commands = tools.abort_commands()
     speech.stop()
     result = {"ok": True, "turns": turns, "commands": commands}

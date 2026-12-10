@@ -23,8 +23,8 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
-from . import (agent, appindex, apps, briefing, control, desktop, events, github, housekeeper, memory, models,
-               monitor, phone, providers, reminders, router, speech, speed, storage, syssettings, tools, voice)
+from . import (agent, appindex, apps, briefing, control, desktop, events, github, handsfree, housekeeper, memory,
+               models, monitor, phone, providers, reminders, router, speech, speed, storage, syssettings, tools, voice)
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -481,7 +481,8 @@ def speak():
     if data.get("stop"):
         speech.stop()
         return jsonify({"ok": True})
-    if not speech.say(str(data.get("text") or "")):
+    then = voice.manager.follow_up if data.get("listen_after") is True else None
+    if not speech.say(str(data.get("text") or ""), then=then):
         return jsonify({"ok": False, "message": "No speech engine. Run the installer again, or sudo apt install espeak-ng."}), 400
     return jsonify({"ok": True, "engine": speech.status()["engine"]})
 
@@ -756,6 +757,25 @@ def gpio_set(pin):
     return jsonify({"ok": True})
 
 
+_headless_session = [None]
+
+
+def _answer_heard(text):
+    """What the microphone heard, when no launcher page is open to show it: answer and speak here."""
+    try:
+        if agent.is_stop_command(text):
+            agent.abort_all()
+            speech.say("Stopped.")
+            return
+        session = agent.get_session(_headless_session[0])
+        _headless_session[0] = session.id
+        result = session.send(text[:4000], voice=True)
+        # Spoken to with no screen open: the voice is the only answer, so always speak.
+        speech.say(agent.spoken_text(result), then=voice.manager.follow_up if result.get("expect_reply") else None)
+    except Exception as exc:  # never take the voice loop down
+        print(f"Voice command failed: {exc}")
+
+
 def _abort_signal(_signum, _frame):
     # Sent by scripts/pideck-abort.sh (the Super+Escape key). Work off the signal handler.
     threading.Thread(target=agent.abort_all, daemon=True, name="abort").start()
@@ -767,6 +787,9 @@ def main():
     monitor.start()
     speed.start_probing()
     signal.signal(signal.SIGUSR1, _abort_signal)
+    voice.manager.headless = _answer_heard
+    # The screen's speakers are sometimes missed at boot (sound goes nowhere): fix that once.
+    threading.Timer(25, handsfree.heal_audio).start()
     if load_settings()["voice"]["enabled"]:
         try:
             voice.manager.start(wake=True)

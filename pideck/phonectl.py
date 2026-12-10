@@ -139,6 +139,7 @@ def ai_mode(mode=None, routing=None):
 def _session(device):
     sid = _phone_sessions.get(device)
     session = agent.get_session(sid)
+    session.origin = "phone"
     _phone_sessions[device] = session.id
     return session
 
