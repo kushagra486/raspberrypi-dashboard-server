@@ -520,6 +520,7 @@ def abort_all():
         sessions = list(_sessions.values())
     turns = sum(1 for s in sessions if s.abort())
     handsfree.cancel()
+    handsfree.wake_screen()     # the abort key also brings back a screen JARVIS turned off
     commands = tools.abort_commands()
     speech.stop()
     result = {"ok": True, "turns": turns, "commands": commands}
