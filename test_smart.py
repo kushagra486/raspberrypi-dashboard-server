@@ -184,6 +184,10 @@ def test_voltage_and_heat_checks(monkeypatch):
     monkeypatch.setattr(monitor, "_out", lambda cmd, timeout=10: "")
     kinds = {k for k, _, _ in monitor.checks()}
     assert {"voltage", "hot", "containers"} <= kinds
+    # The power warning can be switched off on its own.
+    from pideck import config
+    config.save_settings({"alerts": {"voltage": False}})
+    assert "voltage" not in {k for k, _, _ in monitor.checks()}
 
 
 def test_housekeeping_report(monkeypatch):

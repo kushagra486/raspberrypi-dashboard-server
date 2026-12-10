@@ -450,6 +450,7 @@ function fillCustomize() {
   f.effort.value = s.ai.effort;
   f.alerts_enabled.checked = s.alerts.enabled;
   f.alerts_speak.checked = s.alerts.speak;
+  f.alerts_voltage.checked = s.alerts.voltage !== false;
   f.housekeeping_enabled.checked = s.housekeeping.enabled;
   f.housekeeping_time.value = s.housekeeping.time;
   f.briefing_enabled.checked = s.briefing.enabled;
@@ -546,12 +547,12 @@ document.getElementById("customize").addEventListener("submit", async (e) => {
         backend: f.backend.value, cloud_model: f.cloud_model.value.trim(), effort: f.effort.value,
         ...roleChoices(),
       },
-      alerts: { enabled: f.alerts_enabled.checked, speak: f.alerts_speak.checked },
+      alerts: { enabled: f.alerts_enabled.checked, speak: f.alerts_speak.checked, voltage: f.alerts_voltage.checked },
       housekeeping: { enabled: f.housekeeping_enabled.checked, time: f.housekeeping_time.value || "03:30" },
       briefing: { enabled: f.briefing_enabled.checked, time: f.briefing_time.value || "08:00" },
       voice: {
         enabled: f.voice_enabled.checked, wake_engine: f.wake_engine.value, wake_word: f.wake_word.value,
-        wake_phrase: f.wake_phrase.value.trim().toLowerCase() || "hey jarvis", stt: f.stt.value,
+        wake_phrase: f.wake_phrase.value.trim().toLowerCase() || "hey friday", stt: f.stt.value,
         whisper_model: f.whisper_model.value, sensitivity: parseFloat(f.sensitivity.value),
         mic: f.mic.value.trim() || "default",
       },
@@ -1075,6 +1076,7 @@ async function loadPhone() {
 function showBridge(b) {
   document.getElementById("ph-bridge").checked = b.running;
   document.getElementById("ph-control").checked = !!state.settings?.phone?.control;
+  document.getElementById("ph-mic").checked = !!state.settings?.phone?.mic;
   document.getElementById("ph-bridge-info").hidden = !b.running;
   document.getElementById("ph-urls").replaceChildren(...(b.urls.length ? b.urls.map((u) => el("div", {}, u))
     : [el("div", {}, `Port ${b.port} (no network address found)`)]));
@@ -1092,6 +1094,12 @@ document.getElementById("ph-control").addEventListener("change", async (e) => {
   const r = await api("/api/settings", { method: "POST", body: { phone: { control: e.target.checked } } });
   if (r.httpOk) state.settings = r;
   toast(e.target.checked ? "Phone control on" : "Phone control off");
+});
+
+document.getElementById("ph-mic").addEventListener("change", async (e) => {
+  const r = await api("/api/settings", { method: "POST", body: { phone: { mic: e.target.checked } } });
+  if (r.httpOk) state.settings = r;
+  toast(e.target.checked ? "Phone microphone on: turn on \"Be the Pi's microphone\" in the NØVA app" : "Phone microphone off");
 });
 
 document.getElementById("ph-show-key").addEventListener("click", async () => {

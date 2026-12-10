@@ -129,20 +129,26 @@ def _vosk_model():
     return Model(str(VOSK_MODEL_DIR))
 
 
+def wake_heard(text, phrase, final):
+    """The wake phrase anywhere, or just its last word ("friday") said on its own."""
+    text = " ".join(text.lower().split())
+    return bool(text) and (phrase in text or (final and text == phrase.split()[-1]))
+
+
 class VoskWake:
     """Wake on any phrase the Vosk model knows. Lighter than openWakeWord, less exact."""
 
     def __init__(self, phrase, model=None):
         from vosk import KaldiRecognizer
         self.phrase = phrase.lower().strip()
-        self.rec = KaldiRecognizer(model or _vosk_model(), RATE, json.dumps([self.phrase, "[unk]"]))
+        self.name = self.phrase.split()[-1]          # "friday" alone also works, once it's a whole utterance
+        words = [self.phrase] + ([self.name] if self.name != self.phrase else []) + ["[unk]"]
+        self.rec = KaldiRecognizer(model or _vosk_model(), RATE, json.dumps(words))
 
     def detect(self, frame):
-        if self.rec.AcceptWaveform(frame):
-            text = json.loads(self.rec.Result()).get("text", "")
-        else:
-            text = json.loads(self.rec.PartialResult()).get("partial", "")
-        if self.phrase in text:
+        final = self.rec.AcceptWaveform(frame)
+        text = json.loads(self.rec.Result()).get("text", "") if final else json.loads(self.rec.PartialResult()).get("partial", "")
+        if wake_heard(text, self.phrase, final):
             self.rec.Reset()
             return True
         return False

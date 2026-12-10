@@ -49,7 +49,7 @@ def dashboard():
                    "swap_percent": swap.percent},
         "disk": {"percent": disk.percent, "free_gb": round(disk.free / 1024 ** 3, 1)},
         "temp_c": monitor.temperature(),
-        "throttled_now": bool((monitor.throttled() or 0) & 0x1),
+        "throttled_now": bool(load_settings()["alerts"].get("voltage", True) and (monitor.throttled() or 0) & 0x1),
         "alerts": [{"text": a["text"], "level": a["level"], "at": a["time"]} for a in list(monitor.recent)[:5]],
         "control": bool(load_settings()["phone"].get("control")),
     }

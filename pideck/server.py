@@ -198,7 +198,7 @@ def _clean_settings(data):
         if ai.get("routing") in ("task", "chain"):
             clean["routing"] = ai["routing"]
         out["ai"] = clean
-    for section, keys in (("alerts", ("enabled", "speak")), ("housekeeping", ("enabled",)),
+    for section, keys in (("alerts", ("enabled", "speak", "voltage")), ("housekeeping", ("enabled",)),
                           ("briefing", ("enabled",))):
         sec = data.get(section)
         if isinstance(sec, dict):
@@ -241,6 +241,8 @@ def _clean_settings(data):
             clean["bridge"] = ph["bridge"]
         if isinstance(ph.get("control"), bool):
             clean["control"] = ph["control"]
+        if isinstance(ph.get("mic"), bool):
+            clean["mic"] = ph["mic"]
         if isinstance(ph.get("port"), int) and 1024 < ph["port"] < 65536 and ph["port"] != PORT:
             clean["port"] = ph["port"]
         out["phone"] = clean
