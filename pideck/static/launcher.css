@@ -335,6 +335,8 @@ form#customize label.check { justify-content: flex-start; }
 .core.listening .core-glow { animation: breathe 0.6s ease-in-out infinite; }
 .command .mic { font-size: 1rem; }
 .command .mic.live { color: #5dffb0; text-shadow: 0 0 10px #5dffb0; }
+.command .abort { color: #ff6b6b; font-size: 1rem; }
+.command .abort:hover, .command .abort:focus-visible { text-shadow: 0 0 10px #ff6b6b; }
 
 /* ---------- storage panel ---------- */
 .storage-panel { width: min(900px, 100vw); }
@@ -436,3 +438,4 @@ code { font-family: var(--mono); color: var(--accent); }
 .router-model.resting { border-style: dashed; }
 .router-model.live, .router-route.live { border-color: var(--accent); box-shadow: 0 0 10px var(--accent-dim); }
 .router-route q { display: block; opacity: 0.85; margin-bottom: 2px; }
+.command .abort[hidden] { display: none; }

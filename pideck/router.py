@@ -18,6 +18,7 @@ import threading
 import time
 
 from . import events
+from .speed import SLOW_MS
 
 TASKS = {
     "quick": "Quick answer",
@@ -26,6 +27,7 @@ TASKS = {
     "writing": "Writing",
     "system": "Pi and system",
     "general": "General",
+    "voice": "Spoken answer",
 }
 
 # Best first. Providers missing a key are skipped later.
@@ -37,7 +39,12 @@ PREFER = {
     # Tool-heavy chats about the Pi: the provider with the full tool set first.
     "system": ["gemini", "groq", "nvidia", "mistral", "openrouter", "cloudflare"],
     "general": ["gemini", "groq", "nvidia", "openrouter", "mistral", "cloudflare"],
+    # Spoken questions: fastest first. Measured speed (speed.py) decides; this is the tie-break.
+    "voice": ["groq", "cloudflare", "gemini", "mistral", "nvidia", "openrouter"],
 }
+
+# Tasks where measured speed matters more than which model is best at the topic.
+FAST_TASKS = {"quick", "voice"}
 
 _RULES = [
     ("code", r"\b(code|script|python|javascript|bash|function|regex|bug|compile|stack ?trace|"
@@ -63,11 +70,26 @@ def classify(text):
     return "general", "no special topic"
 
 
-def order(chain, task):
-    """The chain with its cloud providers sorted for this task; other entries keep their slots."""
+def order(chain, task, estimate=None):
+    """The chain sorted for this task. Pure.
+
+    Without `estimate` (name -> expected ms): cloud providers are sorted by how good they are
+    at the task, and Claude and local keep their slots. With it, response times count too:
+    for spoken answers the whole chain goes fastest first; for quick ones the cloud providers
+    do; for every other task a provider that has turned slow or keeps failing moves behind
+    the others.
+    """
     prefer = PREFER.get(task, PREFER["general"])
+    if estimate and task == "voice":
+        return sorted(chain, key=lambda c: (estimate(c), prefer.index(c) if c in prefer else len(prefer)))
     clouds = [c for c in chain if c in prefer]
-    ranked = iter(sorted(clouds, key=prefer.index))
+    if estimate and task in FAST_TASKS:
+        key = lambda c: (estimate(c), prefer.index(c))          # noqa: E731
+    elif estimate:
+        key = lambda c: (estimate(c) > SLOW_MS, prefer.index(c))  # noqa: E731
+    else:
+        key = prefer.index
+    ranked = iter(sorted(clouds, key=key))
     return [next(ranked) if c in prefer else c for c in chain]
 
 

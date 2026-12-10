@@ -268,6 +268,7 @@ class CompatBackend:
         self.name = provider
         self.model = model_for(provider)
         self.tools = tool_specs(PROVIDERS[provider]["tools"])
+        self.brief = False            # a spoken question: keep the answer short
         self.messages = [{"role": "system", "content": system}]
         for role, text in transcript:
             self.messages.append({"role": role, "content": text})
@@ -278,7 +279,7 @@ class CompatBackend:
     def step(self):
         data = _request(self.provider, "/chat/completions", {
             "model": self.model, "messages": self.messages, "tools": self.tools,
-            "tool_choice": "auto", "max_tokens": 1500, "temperature": 0.4,
+            "tool_choice": "auto", "max_tokens": 800 if self.brief else 1500, "temperature": 0.4,
         })
         try:
             choice = data["choices"][0]

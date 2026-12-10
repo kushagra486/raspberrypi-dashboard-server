@@ -131,6 +131,13 @@ function setCore(mode) {
   const core = document.getElementById("core");
   core.className = `core ${mode}`;
   document.getElementById("core-state").textContent = CORE_TEXT[mode];
+  updateAbort();
+}
+
+// The ■ stop button shows while JARVIS is thinking, speaking or waiting on an approval.
+function updateAbort() {
+  const b = document.getElementById("abort");
+  if (b) b.hidden = !((state.busy || 0) > 0 || /thinking|speaking|alert/.test(document.getElementById("core").className));
 }
 
 document.getElementById("core").addEventListener("click", () => document.getElementById("command-input").focus());
@@ -402,16 +409,21 @@ function renderApprovals(pending) {
   box.querySelector("button")?.focus();
 }
 
-async function sendChat(text) {
+async function sendChat(text, voice = false) {
   addMsg("user", text);
   setCore("thinking");
   const thinking = addMsg("thinking", "PROCESSING…");
+  state.busy = (state.busy || 0) + 1;
+  updateAbort();
   try {
-    showResult(await api("/api/agent/chat", { method: "POST", body: { session: state.session, text } }), thinking);
+    showResult(await api("/api/agent/chat", { method: "POST", body: { session: state.session, text, voice } }), thinking);
   } catch (err) {
     thinking.remove();
     setCore("error");
     addMsg("notice", `Couldn't reach PiDeck: ${err.message}`);
+  } finally {
+    state.busy = Math.max(0, (state.busy || 0) - 1);
+    updateAbort();
   }
 }
 
@@ -634,6 +646,7 @@ const ARROWS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDow
 document.addEventListener("keydown", (e) => {
   const active = document.activeElement;
   const typing = ["INPUT", "SELECT"].includes(active?.tagName) && active.type !== "checkbox";
+  if (e.key === "Escape" && jarvisBusy()) { e.preventDefault(); abortJarvis(); return; }
   if (e.key === "Escape" || e.key === "BrowserBack") { closePanels(); active?.blur(); return; }
   if (ARROWS[e.key] && !(typing && (e.key === "ArrowLeft" || e.key === "ArrowRight" || active.tagName === "SELECT"))) {
     e.preventDefault();
@@ -641,6 +654,32 @@ document.addEventListener("keydown", (e) => {
   }
   if (!typing && e.key === "/") { e.preventDefault(); document.getElementById("command-input").focus(); }
 });
+
+// ---------- abort key ----------
+// Escape (while JARVIS is busy), the ■ button, Super+Escape anywhere in JARVIS OS, or saying
+// "Friday, stop" ends the current answer, the commands JARVIS is running and its voice.
+
+function jarvisBusy() {
+  const core = document.getElementById("core").className;
+  return (state.busy || 0) > 0 || /thinking|speaking|alert|transcribing/.test(core);
+}
+
+async function abortJarvis() {
+  window.speechSynthesis?.cancel();
+  const r = await api("/api/abort", { method: "POST" });
+  if (!r.httpOk) toast(r.message || "Couldn't stop");
+}
+
+function onAborted(ev) {
+  document.querySelectorAll(".msg.thinking").forEach((m) => m.remove());
+  document.getElementById("approvals").replaceChildren();
+  setCore("idle");
+  pauseVoice(false);
+  const what = [ev.turns ? "the answer" : "", ev.commands ? `${ev.commands} command${ev.commands > 1 ? "s" : ""}` : ""].filter(Boolean);
+  toast(what.length ? `Stopped ${what.join(" and ")}` : "Stopped");
+}
+
+document.getElementById("abort").addEventListener("click", abortJarvis);
 
 // Gamepad: D-pad or left stick moves, A selects, B goes back, Y talks to the assistant.
 const pads = { last: {}, lastMove: 0 };
@@ -717,7 +756,8 @@ function connectEvents() {
     let ev;
     try { ev = JSON.parse(msg.data); } catch { return; }
     if (ev.type === "voice") showVoice(ev.state);
-    else if (ev.type === "heard") { chime(false); sendChat(ev.text); }
+    else if (ev.type === "heard") { chime(false); sendChat(ev.text, true); }
+    else if (ev.type === "aborted") onAborted(ev);
     else if (ev.type === "speech") setCore(ev.state === "start" ? "speaking" : "idle");
     else if (ev.type === "reminder") showReminder(ev.text);
     else if (ev.type === "reminders") refreshTicker();
@@ -1444,6 +1484,7 @@ async function loadRouter() {
     class: ["router-model", m.ready ? "ready" : "off", m.resting ? "resting" : "", answering?.backend === m.id ? "live" : ""].join(" "),
   }, el("strong", {}, m.name), el("span", {}, ` ${m.model || ""}`),
      el("small", {}, m.ready ? (m.resting ? " · resting after a limit" : " · ready") : " · no key"),
+     m.ms ? el("small", { title: "Average response time, measured" }, ` · ⏱ ${(m.ms / 1000).toFixed(1)} s`) : "",
      m.best_for.length ? el("small", {}, ` · best for ${m.best_for.join(", ")}`) : "")));
   const routes = r.routes.map((rt) => {
     const d = describeRoute(rt);

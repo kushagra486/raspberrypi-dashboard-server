@@ -16,6 +16,7 @@ import queue
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import threading
 from pathlib import Path
@@ -23,7 +24,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
 from . import (agent, appindex, apps, briefing, control, desktop, events, github, housekeeper, memory, models,
-               monitor, phone, providers, reminders, router, speech, storage, syssettings, tools, voice)
+               monitor, phone, providers, reminders, router, speech, speed, storage, syssettings, tools, voice)
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -269,8 +270,20 @@ def agent_chat():
     text = str(data.get("text") or "").strip()
     if not text:
         abort(400)
+    if agent.is_stop_command(text):
+        # Handled here, not by the chat, which may be busy with the very turn to stop.
+        result = agent.abort_all()
+        return jsonify({"session": data.get("session"), "backend": "instant", "events": [
+            {"type": "assistant", "text": "Stopped." if result["turns"] or result["commands"] else "Nothing to stop."}],
+            "pending": [], "aborted": True})
     session = agent.get_session(data.get("session"))
-    return jsonify(session.send(text[:4000]))
+    return jsonify(session.send(text[:4000], voice=data.get("voice") is True))
+
+
+@app.post("/api/abort")
+def abort_everything():
+    """The abort key: stop JARVIS's current answer, the commands it runs and its voice."""
+    return jsonify(agent.abort_all())
 
 
 @app.post("/api/agent/approve")
@@ -596,7 +609,15 @@ def ai_routes():
     ai = load_settings()["ai"]
     return jsonify({"routing": ai.get("routing", "task"), "mode": ai.get("backend"),
                     "tasks": router.TASKS, "models": agent.model_list(),
-                    "current": router.current(), "routes": router.recent()})
+                    "current": router.current(), "routes": router.recent(), "speed": speed.snapshot()})
+
+
+@app.route("/api/ai/speed", methods=["GET", "POST"])
+def ai_speed():
+    """Measured response times; POST times every keyed cloud provider now."""
+    if request.method == "POST":
+        return jsonify({"ok": True, "probe": speed.probe(), "speed": speed.snapshot()})
+    return jsonify({"speed": speed.snapshot()})
 
 
 @app.route("/api/memory")
@@ -735,10 +756,17 @@ def gpio_set(pin):
     return jsonify({"ok": True})
 
 
+def _abort_signal(_signum, _frame):
+    # Sent by scripts/pideck-abort.sh (the Super+Escape key). Work off the signal handler.
+    threading.Thread(target=agent.abort_all, daemon=True, name="abort").start()
+
+
 def main():
     load_env_file()
     reminders.start()
     monitor.start()
+    speed.start_probing()
+    signal.signal(signal.SIGUSR1, _abort_signal)
     if load_settings()["voice"]["enabled"]:
         try:
             voice.manager.start(wake=True)
