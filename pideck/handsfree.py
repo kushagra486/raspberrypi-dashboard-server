@@ -351,7 +351,7 @@ def dispatch(t, origin="pi"):
     if m:
         word = m.group(1) or m.group(2) or m.group(3)
         return syssettings.radio("bluetooth", word in {"on", "enable"})
-    if re.fullmatch(r"(?:bluetooth(?: status| devices)?|what'?s connected(?: (?:on|over) bluetooth)?"
+    if re.fullmatch(r"(?:bluetooth(?: status| devices)?|what(?: is|'?s) connected(?: (?:on|over) bluetooth)?"
                     r"|(?:list |show )?(?:my )?bluetooth devices|is (?:my |the )?(?:speaker|headphones) connected)", t):
         return _bt_status()
     m = re.fullmatch(r"(?:connect|pair)(?: to)? (?:my |the )?(?P<d>[\w .'-]{2,40}?)(?: (?:via|over|with) bluetooth)?", t)
@@ -387,7 +387,7 @@ def dispatch(t, origin="pi"):
             return "I only join networks the Pi already knows: " + (", ".join(saved) or "none") + \
                 ". Add new ones from the Wi-Fi menu."
         return _ask(f"Switch Wi-Fi to {hit}", lambda: syssettings.wifi_connect(hit), origin)
-    if re.fullmatch(r"what'?s (?:my|the pi'?s|the) ip(?: address)?|(?:my )?ip address", t):
+    if re.fullmatch(r"what(?: is|'?s) (?:my|the pi'?s|the) ip(?: address)?|(?:my )?ip address", t):
         ip = ip_address()
         return f"The Pi's address is {ip}." if ip else "The Pi isn't on a network."
 
@@ -405,7 +405,7 @@ def dispatch(t, origin="pi"):
         default = next((s for s in out if s["default"]), None)
         return (f"Sound plays through {default['name']} at {default['volume']}%."
                 + (" It's muted." if default.get("muted") else "")) if default else "No speaker found."
-    if re.fullmatch(r"what'?s the volume|(?:current )?volume(?: level)?|how loud is it", t):
+    if re.fullmatch(r"what(?: is|'?s) the volume|(?:current )?volume(?: level)?|how loud is it", t):
         return desktop.volume()
     if re.fullmatch(r"(?:max(?:imum)? volume|volume (?:max|maximum|full|100)|full volume)", t):
         return desktop.volume(100)
@@ -430,7 +430,7 @@ def dispatch(t, origin="pi"):
     if re.fullmatch(r"(?:dimmer|dim (?:the )?(?:screen|display)|(?:decrease|lower|turn down) (?:the )?brightness"
                     r"|brightness down|make (?:it|the screen) darker)", t):
         return brightness(delta=-20)
-    if re.fullmatch(r"(?:what'?s the |which )?(?:screen|display) (?:resolution|settings|info)|what resolution(?: is the screen)?", t):
+    if re.fullmatch(r"(?:what(?: is|'?s) the |which )?(?:screen|display) (?:resolution|settings|info)|what resolution(?: is the screen)?", t):
         shown = syssettings.displays()
         return " ".join(f"{d['output']}: {d.get('current') or 'off'}" + (f", scale {d['scale']}" if d.get("scale") else "")
                         + "." for d in shown) or "No screen found."
@@ -463,7 +463,7 @@ def dispatch(t, origin="pi"):
         return "It's " + dt.datetime.now().strftime("%-I:%M %p").lower().replace("am", "a.m.").replace("pm", "p.m.")
     if re.fullmatch(r"what(?: is|'?s) (?:the |today'?s )?date(?: today)?|what day is (?:it|today)|(?:today'?s )?date", t):
         return "Today is " + dt.datetime.now().strftime("%A, %-d %B %Y") + "."
-    if re.fullmatch(r"(?:what'?s the |the )?(?:cpu |pi )?temperature|how hot is (?:the pi|it)|is the pi (?:hot|too hot)", t):
+    if re.fullmatch(r"(?:what(?: is|'?s) the |the )?(?:cpu |pi )?temperature|how hot is (?:the pi|it)|is the pi (?:hot|too hot)", t):
         temp = monitor.temperature()
         return f"The Pi is at {temp:.0f}°C." if temp is not None else "I can't read the temperature."
     if re.fullmatch(r"(?:system|pi) status|status report|how(?:'?s| is) the pi(?: doing)?|uptime", t):

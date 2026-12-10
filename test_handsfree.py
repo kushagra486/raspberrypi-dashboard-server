@@ -255,3 +255,9 @@ def test_follow_up_only_while_standing_by():
 def test_volume_is_speakable():
     assert desktop.speakable_volume("Volume: 0.80\n") == "Volume 80%."
     assert desktop.speakable_volume("Volume: 0.35 [MUTED]") == "Volume 35%, muted."
+
+
+def test_what_is_and_whats_both_work(monkeypatch):
+    monkeypatch.setattr(desktop, "volume", lambda *a, **k: "Volume 80%.")
+    assert quick.handle("what is the volume") == quick.handle("what's the volume") == "Volume 80%."
+    assert quick.handle("what is my ip").startswith(("The Pi's address", "The Pi isn't"))
