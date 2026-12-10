@@ -111,3 +111,15 @@ def test_phone_mic_is_off_until_allowed_then_becomes_the_default(monkeypatch):
     assert len(heard) == 2560
     assert fake.default == "alsa_input.usb-mic"           # the real mic got its place back
     assert mic.status()["streaming"] is False and mic.bytes == 2560
+
+
+def test_friday_wakes_the_pi_but_jarvis_and_nova_do_not():
+    from pideck.voice import wake_heard
+    assert wake_heard("hey friday", "hey friday", final=False)
+    assert wake_heard("ok hey friday what's the time", "hey friday", final=True)
+    assert wake_heard("friday", "hey friday", final=True)
+    assert not wake_heard("friday", "hey friday", final=False)      # wait for the whole utterance
+    assert not wake_heard("hey jarvis", "hey friday", final=True)
+    assert not wake_heard("hey nova", "hey friday", final=True)
+    assert not wake_heard("", "hey friday", final=True)
+    assert config.DEFAULTS["voice"]["wake_phrase"] == "hey friday"

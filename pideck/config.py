@@ -52,9 +52,12 @@ DEFAULTS = {
     },
     "voice": {
         "enabled": False,           # listen for the wake word when PiDeck starts
-        "wake_engine": "openwakeword",  # openwakeword (fixed words) | vosk (any phrase)
+        "wake_engine": "vosk",      # vosk (any phrase) | openwakeword (fixed words)
         "wake_word": "hey_jarvis",  # openWakeWord model name
-        "wake_phrase": "hey jarvis",  # for the vosk engine
+        # The Pi answers "Hey Friday" itself. "Hey JARVIS" is for the phone (the NØVA app asks the
+        # Pi and answers on the phone) and "Hey NØVA" is the phone's own assistant, so with the
+        # phone as this Pi's microphone each name wakes exactly one of them.
+        "wake_phrase": "hey friday",
         "stt": "vosk",              # vosk (light) | whisper (more accurate, slower)
         "whisper_model": "base.en",
         "mic": "default",           # ALSA device, see `arecord -L`

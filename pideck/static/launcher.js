@@ -552,7 +552,7 @@ document.getElementById("customize").addEventListener("submit", async (e) => {
       briefing: { enabled: f.briefing_enabled.checked, time: f.briefing_time.value || "08:00" },
       voice: {
         enabled: f.voice_enabled.checked, wake_engine: f.wake_engine.value, wake_word: f.wake_word.value,
-        wake_phrase: f.wake_phrase.value.trim().toLowerCase() || "hey jarvis", stt: f.stt.value,
+        wake_phrase: f.wake_phrase.value.trim().toLowerCase() || "hey friday", stt: f.stt.value,
         whisper_model: f.whisper_model.value, sensitivity: parseFloat(f.sensitivity.value),
         mic: f.mic.value.trim() || "default",
       },

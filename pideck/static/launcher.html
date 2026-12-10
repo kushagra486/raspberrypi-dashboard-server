@@ -389,8 +389,8 @@
         <label class="check"><input type="checkbox" name="voice_enabled"> Listen for the wake word when PiDeck starts</label>
         <label>Wake word engine
           <select name="wake_engine">
+            <option value="vosk">Vosk phrase (any words, lighter; “Hey Friday”)</option>
             <option value="openwakeword">openWakeWord (accurate, fixed words)</option>
-            <option value="vosk">Vosk phrase (any words, lighter)</option>
           </select>
         </label>
         <label>Wake word
@@ -399,7 +399,8 @@
             <option value="hey_mycroft">Hey Mycroft</option><option value="hey_rhasspy">Hey Rhasspy</option>
           </select>
         </label>
-        <label>Wake phrase (Vosk) <input name="wake_phrase" maxlength="40" placeholder="hey jarvis"></label>
+        <label>Wake phrase (Vosk) <input name="wake_phrase" maxlength="40" placeholder="hey friday"></label>
+        <p class="hint">“Hey Friday” wakes the Pi. With your phone as the Pi's microphone, “Hey JARVIS” is answered on the phone and “Hey NØVA” by the phone's own assistant, so each name wakes one of them.</p>
         <label>Speech recognition
           <select name="stt">
             <option value="vosk">Vosk (fast, light)</option>
