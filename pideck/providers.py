@@ -71,7 +71,10 @@ PROVIDERS = {
         "base": "https://integrate.api.nvidia.com/v1",
         "key": "NVIDIA_API_KEY",
         "signup": "https://build.nvidia.com/settings/api-keys",
-        "model": "meta/llama-3.3-70b-instruct",
+        # NVIDIA retires models often (Llama 3.3 70B is gone), so pick from the live list:
+        # Nemotron Super (about 1 s, calls tools), then Mistral Large, then Nemotron Ultra.
+        "prefer": [r"^nvidia/nemotron-[\d.]+-super", r"^mistralai/mistral-large", r"^nvidia/nemotron-[\d.]+-ultra",
+                   r"llama-3\.3-70b-instruct$"],
         "tools": "core",
         "note": "Free developer access, about 40 requests a minute; for personal and test use.",
     },

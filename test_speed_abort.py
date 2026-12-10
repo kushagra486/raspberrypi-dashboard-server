@@ -169,3 +169,12 @@ def test_abort_key_added_to_labwc_once():
     own = bare.replace("<libinput/>", "<keyboard><keybind key='W-t'/></keyboard>")
     mine = keys.add_abort_keys(own, "/s/pideck-abort.sh")
     assert "<default />" not in mine and "W-t" in mine and "C-A-Escape" in mine
+
+
+def test_nvidia_picks_a_live_model(monkeypatch):
+    listing = {"data": [{"id": "moonshotai/kimi-k3.1-pro"}, {"id": "mistralai/mistral-large-4-1t-a52b"},
+                        {"id": "nvidia/nemotron-3-ultra-550b-a55b"}, {"id": "nvidia/nemotron-3.5-super-vl-120b-a12b"}]}
+    monkeypatch.setattr(providers, "_request", lambda *a, **k: listing)
+    providers._models.pop("nvidia", None)
+    assert providers.model_for("nvidia") == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    providers._models.pop("nvidia", None)
