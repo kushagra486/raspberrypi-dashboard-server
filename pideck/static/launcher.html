@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="pideck-token" content="{{ token }}">
+  <title>PiDeck</title>
+  <link rel="stylesheet" href="/static/launcher.css">
+</head>
+<body>
+  <div id="wallpaper" aria-hidden="true"></div>
+  <div class="scanlines" aria-hidden="true"></div>
+
+  <!-- Boot sequence, skipped with any key or when turned off in Customize -->
+  <div id="boot" class="boot" hidden>
+    <svg class="boot-ring" viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="80" class="ring-dash"/>
+      <circle cx="100" cy="100" r="60" class="ring-seg"/>
+    </svg>
+    <pre id="boot-log"></pre>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">◈</span>
+      <span id="assistant-name">JARVIS</span>
+      <span id="link-status" class="chip">STANDBY</span>
+      <button id="voice-chip" class="chip voice-chip" title="Wake word on/off">VOICE OFF</button>
+      <button id="phone-chip" class="chip voice-chip" title="Phone" hidden></button>
+    </div>
+    <div class="topcenter">
+      <div id="date" class="date"></div>
+      <div class="ticker">
+        <span id="weather-chip" class="tick" hidden></span>
+        <span id="timer-chip" class="tick" hidden></span>
+        <span id="media-chip" class="media" hidden>
+          <span id="media-title" class="media-title"></span>
+          <button data-media="previous" aria-label="Previous">⏮</button>
+          <button data-media="play-pause" aria-label="Play or pause" id="media-toggle">⏯</button>
+          <button data-media="next" aria-label="Next">⏭</button>
+        </span>
+      </div>
+    </div>
+    <div class="topright">
+      <div id="readouts" class="readouts"></div>
+      <div id="clock" class="clock">--:--</div>
+    </div>
+  </header>
+
+  <div class="desktop">
+    <!-- Left: diagnostics and devices -->
+    <section class="column left">
+      <div class="hud-panel" id="diagnostics">
+        <h2><span>System diagnostics</span></h2>
+        <div id="gauges" class="gauges"></div>
+        <dl id="sysinfo" class="sysinfo"></dl>
+      </div>
+      <div class="hud-panel" id="devices-panel">
+        <h2><span>Devices</span></h2>
+        <div id="devices" class="devices"></div>
+      </div>
+    </section>
+
+    <!-- Centre: the assistant -->
+    <section class="column center">
+      <button id="core" class="core idle" aria-label="Talk to the assistant">
+        <svg viewBox="0 0 300 300" aria-hidden="true">
+          <defs>
+            <radialGradient id="glow">
+              <stop offset="0" stop-color="#fff" stop-opacity="0.95"/>
+              <stop offset="0.35" class="stop-accent" stop-opacity="0.85"/>
+              <stop offset="1" class="stop-accent" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <g class="r1"><circle cx="150" cy="150" r="138" class="ring-dash"/></g>
+          <g class="r2"><circle cx="150" cy="150" r="118" class="ring-seg"/></g>
+          <g class="ticks" id="ticks"></g>
+          <g class="r3"><circle cx="150" cy="150" r="88" class="ring-thin"/>
+            <path d="M150 62 A88 88 0 0 1 238 150" class="ring-arc"/>
+            <path d="M150 238 A88 88 0 0 1 62 150" class="ring-arc"/></g>
+          <circle cx="150" cy="150" r="58" class="ring-inner"/>
+          <circle cx="150" cy="150" r="46" fill="url(#glow)" class="core-glow"/>
+        </svg>
+        <span id="core-state" class="core-state">Standing by</span>
+      </button>
+
+      <div id="log" class="log" aria-live="polite"></div>
+      <div id="approvals"></div>
+
+      <form id="command" class="command">
+        <span class="prompt" aria-hidden="true">&gt;</span>
+        <input id="command-input" autocomplete="off" spellcheck="false"
+               aria-label="Command" placeholder="Ask anything, or tell me what to do…">
+        <button type="button" id="mic" class="mic" aria-label="Speak a command" title="Push to talk">🎙</button>
+        <button aria-label="Send">⏎</button>
+      </form>
+      <div class="quick" id="quick"></div>
+    </section>
+
+    <!-- Right: apps -->
+    <section class="column right">
+      <div class="hud-panel">
+        <h2><span>Modules</span></h2>
+        <nav id="modes" class="modes" aria-label="Modes"></nav>
+        <div id="tiles" class="tiles"></div>
+      </div>
+    </section>
+  </div>
+
+  <footer class="dock-wrap">
+    <nav id="dock" class="dock" aria-label="Dock"></nav>
+  </footer>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <aside id="panel-storage" class="panel storage-panel" aria-label="Storage" hidden>
+    <header class="panel-head">
+      <h2>Storage</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+
+    <section class="st-section">
+      <h3>Housekeeping report</h3>
+      <div id="st-house"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Drives</h3>
+      <div id="st-drives"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Scan</h3>
+      <form id="st-scan" class="row">
+        <input name="path" placeholder="Home folder" aria-label="Folder to scan">
+        <button>Scan</button>
+      </form>
+      <p id="st-scan-status" class="hint"></p>
+    </section>
+
+    <section class="st-section" id="st-overview" hidden>
+      <h3>What's using space</h3>
+      <div id="st-catbar" class="catbar"></div>
+      <div id="st-legend" class="legend"></div>
+      <div class="two">
+        <div><h4>Folders</h4><div id="st-folders"></div></div>
+        <div><h4>Largest files</h4><div id="st-largest"></div></div>
+      </div>
+      <h4>Projects</h4>
+      <div id="st-projects"></div>
+      <h4>Software and system</h4>
+      <div id="st-software"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Clean up</h3>
+      <p class="hint">Personal files go to the Trash, so you can restore them from the file manager. Caches and build output are rebuilt by their apps.</p>
+      <button id="st-find">Find things to clean</button>
+      <div id="st-findings"></div>
+      <div id="st-clean-bar" class="row" hidden>
+        <span id="st-selected" class="hint"></span>
+        <button id="st-clean" class="warn-btn">Clean selected</button>
+      </div>
+    </section>
+
+    <section class="st-section">
+      <h3>Sort files</h3>
+      <form id="st-organize" class="row">
+        <input name="path" value="~/Downloads" aria-label="Folder to sort">
+        <select name="mode" aria-label="How to sort">
+          <option value="library">Into Videos, Music, Pictures, Documents</option>
+          <option value="subfolders">Into type folders inside it</option>
+        </select>
+        <button>Preview</button>
+      </form>
+      <div id="st-plan"></div>
+      <div class="row">
+        <button id="st-apply" class="warn-btn" hidden>Move files</button>
+        <button id="st-undo">Undo last sort</button>
+      </div>
+    </section>
+  </aside>
+
+  <aside id="panel-allapps" class="panel storage-panel" aria-label="All apps" hidden>
+    <header class="panel-head">
+      <h2>All apps &amp; web</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+
+    <section class="st-section">
+      <h3>Web</h3>
+      <form id="web-form" class="row">
+        <input id="web-q" autocomplete="off" spellcheck="false" placeholder="Search, or type a web address" aria-label="Search or address">
+        <select id="web-engine" aria-label="Search with"></select>
+        <select id="web-browser" aria-label="Browser"></select>
+        <button>Go</button>
+      </form>
+      <div id="bookmarks" class="chips"></div>
+    </section>
+
+    <section class="st-section" id="win-section">
+      <h3>Open windows</h3>
+      <div id="windows" class="win-list"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Timers</h3>
+      <form id="timer-form" class="row">
+        <input id="timer-min" type="number" min="1" max="1440" value="10" aria-label="Minutes" style="max-width:90px;flex:0">
+        <span class="hint">min</span>
+        <input id="timer-label" placeholder="Label (optional)" aria-label="Label">
+        <button>Start</button>
+      </form>
+      <div id="timers" class="win-list"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Installed apps</h3>
+      <div class="row">
+        <input id="apps-q" autocomplete="off" spellcheck="false" placeholder="Find an app…" aria-label="Find an app">
+      </div>
+      <nav id="apps-groups" class="modes" aria-label="Categories"></nav>
+      <div id="apps-grid" class="tiles all-apps"></div>
+    </section>
+  </aside>
+
+  <aside id="panel-power" class="panel" aria-label="Power" hidden>
+    <header class="panel-head">
+      <h2>Power</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+    <div class="power-grid">
+      <button data-power="reboot">🔄<span>Restart</span></button>
+      <button data-power="poweroff">⏹️<span>Shut down</span></button>
+      <button data-power="suspend">🌙<span>Sleep</span></button>
+      <button data-power="logout">🚪<span>Log out</span></button>
+      <button data-power="desktop">🖥️<span>Classic desktop</span></button>
+    </div>
+  </aside>
+
+  <aside id="panel-airouter" class="panel storage-panel" aria-label="AI Router" hidden>
+    <header class="panel-head">
+      <h2>AI Router</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+    <p class="hint">Each question goes to the free model best at that kind of task. If it is busy or out of quota, the next one answers.</p>
+    <div class="router-mode">
+      <span>Routing:</span>
+      <button data-routing="task">By task</button>
+      <button data-routing="chain">Fixed order</button>
+    </div>
+    <p id="router-now" class="router-now">Idle</p>
+    <h3>Models</h3>
+    <ul id="router-models" class="router-models"></ul>
+    <h3>Recent questions</h3>
+    <ul id="router-routes" class="router-routes"></ul>
+  </aside>
+
+  <aside id="panel-github" class="panel storage-panel" aria-label="GitHub" hidden>
+    <header class="panel-head">
+      <h2>GitHub</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+    <div id="gh-body"></div>
+  </aside>
+
+  <aside id="panel-phone" class="panel storage-panel" aria-label="Phone" hidden>
+    <header class="panel-head">
+      <h2>Phone</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+
+    <section class="st-section">
+      <h3>NØVA and other apps</h3>
+      <div id="ph-pushed"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>KDE Connect</h3>
+      <div id="ph-kde"></div>
+    </section>
+
+    <section class="st-section">
+      <h3>Phone bridge</h3>
+      <p class="hint">Lets NØVA (or Tasker, MacroDroid, HTTP Shortcuts) on your phone send its status to this Pi over your home network.
+        Only devices on your home network with the key can connect. They see the Pi's status; they can change things only if you allow phone control below.</p>
+      <label class="check"><input type="checkbox" id="ph-bridge"> Accept updates from my phone</label>
+      <label class="check"><input type="checkbox" id="ph-control"> Allow phone control (RAM boost, safe clean-ups, AI mode, talking to JARVIS; JARVIS still asks before risky actions)</label>
+      <div id="ph-bridge-info" hidden>
+        <p class="hint">In NØVA: <b>Settings → PiDeck</b>. Enter this address and key:</p>
+        <div id="ph-urls" class="mono"></div>
+        <div class="row">
+          <code id="ph-key" class="mono">••••••••</code>
+          <button id="ph-show-key" type="button">Show key</button>
+          <button id="ph-rekey" type="button" class="warn-btn">New key</button>
+        </div>
+        <details class="hint">
+          <summary>Other apps (Tasker, MacroDroid…)</summary>
+          <p>Send <code>POST</code> to the address with header <code>Authorization: Bearer &lt;key&gt;</code> and a JSON body such as
+          <code>{"device":"Phone","battery":80,"charging":true,"status":{"Wi-Fi":"Home"},"apps":[{"name":"Nova AI","detail":"running"}],"message":"hi"}</code>.
+          Every field is optional except one piece of status.</p>
+        </details>
+      </div>
+      <p id="ph-bridge-status" class="hint"></p>
+    </section>
+  </aside>
+
+  <aside id="panel-customize" class="panel" aria-label="Customize" hidden>
+    <header class="panel-head">
+      <h2>Customize</h2>
+      <button class="close" data-close aria-label="Close">✕</button>
+    </header>
+    <form id="customize">
+      <fieldset>
+        <legend>Assistant</legend>
+        <label>Assistant name <input name="assistant_name" maxlength="24"></label>
+        <label>Your name <input name="user_name" maxlength="40"></label>
+        <label class="check"><input type="checkbox" name="voice"> Speak replies out loud</label>
+        <label class="check"><input type="checkbox" name="boot_animation"> Boot sequence on start</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Look</legend>
+        <label>HUD colour
+          <span class="swatches" id="swatches"></span>
+        </label>
+        <label>Custom colour <input type="color" name="accent"></label>
+        <label>Background
+          <select name="wallpaper_preset">
+            <option value="grid">Holo grid</option><option value="hex">Hex mesh</option>
+            <option value="stars">Deep space</option><option value="plain">Plain</option>
+            <option value="custom">Image URL…</option>
+          </select>
+        </label>
+        <label id="wallpaper-url-row" hidden>Image URL <input name="wallpaper_url" type="url" placeholder="https://…"></label>
+        <label>Tile size
+          <select name="tile_size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select>
+        </label>
+        <label class="check"><input type="checkbox" name="clock_24h"> 24-hour clock</label>
+        <label class="check"><input type="checkbox" name="show_stats"> Readouts in the top bar</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Modes shown</legend>
+        <div id="mode-checks" class="checks"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Apps</legend>
+        <p class="hint">★ puts an app in the dock. Untick to hide it.</p>
+        <div id="app-checks" class="app-checks"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>AI</legend>
+        <label>Brain
+          <select name="backend">
+            <option value="auto">Free cloud AIs, then Claude, then the local model</option>
+            <option value="cloud">Claude only (local model when offline)</option>
+            <option value="local">Local only (Ollama)</option>
+          </select>
+        </label>
+        <p class="hint">Free AI services, tried in this order. Get a free key, paste it here (it stays on
+          this Pi, in a private file), then press Test. Plain commands and timers never use AI at all.</p>
+        <div id="ai-providers" class="ai-providers"></div>
+        <label>Cloud model <input name="cloud_model"></label>
+        <label>Thinking effort
+          <select name="effort"><option value="low">Low (faster, cheaper)</option><option value="medium">Medium</option><option value="high">High</option></select>
+        </label>
+        <p id="cloud-status" class="hint"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Smart features</legend>
+        <label class="check"><input type="checkbox" name="alerts_enabled"> Warn me about heat, power, disk, memory, containers and services</label>
+        <label class="check"><input type="checkbox" name="alerts_speak"> Say warnings out loud</label>
+        <label class="check"><input type="checkbox" name="housekeeping_enabled"> Nightly housekeeping report (local AI; never deletes anything)</label>
+        <label>Housekeeping time <input type="time" name="housekeeping_time"></label>
+        <label class="check"><input type="checkbox" name="briefing_enabled"> Speak a morning briefing</label>
+        <label>Briefing time <input type="time" name="briefing_time"></label>
+        <p class="hint">Things you asked me to remember (say "remember that …"):</p>
+        <ul id="memory-list" class="memory-list"></ul>
+      </fieldset>
+
+      <fieldset>
+        <legend>Voice</legend>
+        <label class="check"><input type="checkbox" name="voice_enabled"> Listen for the wake word when PiDeck starts</label>
+        <label>Wake word engine
+          <select name="wake_engine">
+            <option value="openwakeword">openWakeWord (accurate, fixed words)</option>
+            <option value="vosk">Vosk phrase (any words, lighter)</option>
+          </select>
+        </label>
+        <label>Wake word
+          <select name="wake_word">
+            <option value="hey_jarvis">Hey Jarvis</option><option value="alexa">Alexa</option>
+            <option value="hey_mycroft">Hey Mycroft</option><option value="hey_rhasspy">Hey Rhasspy</option>
+          </select>
+        </label>
+        <label>Wake phrase (Vosk) <input name="wake_phrase" maxlength="40" placeholder="hey jarvis"></label>
+        <label>Speech recognition
+          <select name="stt">
+            <option value="vosk">Vosk (fast, light)</option>
+            <option value="whisper">Whisper (more accurate, slower)</option>
+          </select>
+        </label>
+        <label>Whisper size
+          <select name="whisper_model"><option value="tiny.en">tiny</option><option value="base.en">base</option><option value="small.en">small (Pi 5)</option></select>
+        </label>
+        <label>Sensitivity <input type="range" name="sensitivity" min="0.2" max="0.9" step="0.05"></label>
+        <label>Microphone <input name="mic" placeholder="default"></label>
+        <p class="hint">Everything is processed on the Pi. Install the engines with <code>scripts/pideck-install.sh --voice</code>.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Local AI models</legend>
+        <p id="models-status" class="hint"></p>
+        <div id="model-roles"></div>
+        <h4 class="sub">Available models</h4>
+        <div id="model-catalog"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Devices (GPIO)</legend>
+        <div id="gpio-rows"></div>
+        <button type="button" id="add-gpio">+ Add device</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Desktop</legend>
+        <label class="check"><input type="checkbox" name="keep_desktop_panel"> Keep the Pi OS taskbar under PiDeck (applies after re-running install)</label>
+      </fieldset>
+
+      <div class="actions"><button type="submit">Save</button></div>
+    </form>
+  </aside>
+
+  <script src="/static/launcher.js"></script>
+</body>
+</html>

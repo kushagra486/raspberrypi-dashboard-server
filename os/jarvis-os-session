@@ -1,0 +1,24 @@
+#!/bin/sh
+# JARVIS OS: a labwc session that runs the JARVIS shell (PiDeck) and nothing
+# of the stock desktop. Installed to /usr/local/bin by scripts/jarvis-os-install.sh
+# and started by LightDM through /usr/share/wayland-sessions/jarvis-os.desktop.
+# Mirrors /usr/bin/labwc-pi, but gives labwc its own config directory so the
+# system autostart (taskbar, desktop icons) never runs.
+
+[ -r /usr/bin/setup_env ] && . /usr/bin/setup_env
+
+mkdir -p "$HOME/.config/kanshi"
+[ -f "$HOME/.config/kanshi/config" ] || touch "$HOME/.config/kanshi/config"
+
+if command -v raspi-config >/dev/null 2>&1 && raspi-config nonint is_pi; then
+  export WLR_DRM_FORCE_LIBLIFTOFF=1
+  raspi-config nonint gpu_has_mmu || export WLR_RENDERER=pixman
+fi
+
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/jarvis-os/labwc"
+# Not set up for this user: start the normal Pi desktop instead of a blank screen.
+if [ ! -f "$CONF/autostart" ]; then
+  exec /usr/bin/labwc-pi "$@"
+fi
+export DESKTOP_SESSION=jarvis-os XDG_SESSION_DESKTOP=jarvis-os
+exec /usr/bin/labwc -C "$CONF" "$@"

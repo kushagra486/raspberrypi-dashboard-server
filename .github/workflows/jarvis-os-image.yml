@@ -1,0 +1,71 @@
+# Builds JARVIS OS: a Raspberry Pi OS (trixie, 64-bit) desktop image that boots
+# straight into the JARVIS shell. Run it from the Actions tab; the image is
+# attached to the run as a download. Write it to an SD card with Raspberry Pi Imager.
+#
+# Needs one repository secret: JARVIS_OS_PASSWORD, the first user's password.
+name: JARVIS OS image
+
+on:
+  workflow_dispatch:
+    inputs:
+      username:
+        description: First user's name
+        default: jarvis
+      hostname:
+        description: Network name of the Pi
+        default: jarvis
+      enable_ssh:
+        description: Turn on SSH (password login)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the password secret
+        env:
+          PASSWORD: ${{ secrets.JARVIS_OS_PASSWORD }}
+        run: |
+          if [ -z "$PASSWORD" ]; then
+            echo "::error::Add a repository secret named JARVIS_OS_PASSWORD (the image's login password)."
+            exit 1
+          fi
+
+      - name: Pack this repository for the image
+        run: git archive --format=tar -o os/image/stage-jarvis/02-jarvis/files/pideck.tar HEAD
+
+      - name: Build the image (pi-gen)
+        id: build
+        uses: usimd/pi-gen-action@v2.0.1
+        with:
+          image-name: jarvis-os
+          release: trixie
+          pi-gen-version: arm64
+          stage-list: stage0 stage1 stage2 stage3 ./os/image/stage-jarvis
+          username: ${{ inputs.username }}
+          password: ${{ secrets.JARVIS_OS_PASSWORD }}
+          hostname: ${{ inputs.hostname }}
+          disable-first-boot-user-rename: 1
+          passwordless-sudo: 1
+          enable-ssh: ${{ inputs.enable_ssh && 1 || 0 }}
+          locale: en_GB.UTF-8
+          keyboard-keymap: us
+          keyboard-layout: English (US)
+          timezone: Asia/Kolkata
+          wpa-country: IN
+          compression: xz
+          increase-runner-disk-size: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-os-image
+          path: ${{ steps.build.outputs.image-path }}
+          retention-days: 7
+          compression-level: 0

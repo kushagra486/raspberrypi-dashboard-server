@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=jarvis
+Description=JARVIS OS boot splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/jarvis
+ScriptFile=/usr/share/plymouth/themes/jarvis/jarvis.script

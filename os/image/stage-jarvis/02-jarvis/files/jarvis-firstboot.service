@@ -1,0 +1,14 @@
+[Unit]
+Description=JARVIS OS first boot: install the local AI model
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/jarvis-firstboot
+Nice=10
+# Retried at the next boot if the Pi was offline.
+TimeoutStartSec=2h
+
+[Install]
+WantedBy=multi-user.target
