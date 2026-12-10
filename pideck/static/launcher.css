@@ -659,3 +659,6 @@ button[data-icon] { display: inline-flex; align-items: center; justify-content: 
   .cheat-body { grid-template-columns: 1fr; }
   .cheat-row { grid-template-columns: 1fr; gap: 4px; }
 }
+.clock { white-space: nowrap; }
+.topright { gap: 16px; }
+.readouts { gap: 12px; white-space: nowrap; }
