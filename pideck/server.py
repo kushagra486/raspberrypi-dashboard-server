@@ -16,14 +16,16 @@ import queue
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import threading
 from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
-from . import (agent, appindex, apps, briefing, control, desktop, events, github, housekeeper, memory, models,
-               monitor, phone, providers, reminders, router, speech, storage, syssettings, tools, voice)
+from . import (agent, appindex, apps, briefing, connectivity, control, desktop, events, github, handsfree, housekeeper,
+               memory, models, monitor, phone, providers, reminders, router, speech, speed, storage, syssettings, tools,
+               usage, voice)
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -143,6 +145,8 @@ def _clean_settings(data):
             clean["accent"] = look["accent"]
         if isinstance(look.get("wallpaper"), str) and len(look["wallpaper"]) < 500:
             clean["wallpaper"] = look["wallpaper"]
+        if look.get("motion") in ("full", "lite", "off"):
+            clean["motion"] = look["motion"]
         if look.get("tile_size") in ("small", "medium", "large"):
             clean["tile_size"] = look["tile_size"]
         for key in ("clock_24h", "show_stats", "voice", "boot_animation"):
@@ -197,7 +201,23 @@ def _clean_settings(data):
                                         and re.match(r"^@?[\w.:/-]{0,80}$", v) and v}
         if ai.get("routing") in ("task", "chain"):
             clean["routing"] = ai["routing"]
+        dl = ai.get("daily_limits")
+        if isinstance(dl, dict):
+            # 0 means "use the provider's published allowance".
+            clean["daily_limits"] = {k: v for k, v in dl.items() if k in usage.LIMITS
+                                     and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 1000000}
         out["ai"] = clean
+    gh = data.get("github")
+    if isinstance(gh, dict):
+        clean = {}
+        if isinstance(gh.get("widget"), bool):
+            clean["widget"] = gh["widget"]
+        if isinstance(gh.get("repos"), list) and all(isinstance(r, str) and github.REPO_RE.match(r) for r in gh["repos"]):
+            clean["repos"] = list(dict.fromkeys(gh["repos"]))[:8]
+        out["github"] = clean
+    se = data.get("search")
+    if isinstance(se, dict) and se.get("engine") in appindex.SEARCH_ENGINES:
+        out["search"] = {"engine": se["engine"]}
     for section, keys in (("alerts", ("enabled", "speak", "voltage")), ("housekeeping", ("enabled",)),
                           ("briefing", ("enabled",))):
         sec = data.get(section)
@@ -269,8 +289,20 @@ def agent_chat():
     text = str(data.get("text") or "").strip()
     if not text:
         abort(400)
+    if agent.is_stop_command(text):
+        # Handled here, not by the chat, which may be busy with the very turn to stop.
+        result = agent.abort_all()
+        return jsonify({"session": data.get("session"), "backend": "instant", "events": [
+            {"type": "assistant", "text": "Stopped." if result["turns"] or result["commands"] else "Nothing to stop."}],
+            "pending": [], "aborted": True})
     session = agent.get_session(data.get("session"))
-    return jsonify(session.send(text[:4000]))
+    return jsonify(session.send(text[:4000], voice=data.get("voice") is True))
+
+
+@app.post("/api/abort")
+def abort_everything():
+    """The abort key: stop JARVIS's current answer, the commands it runs and its voice."""
+    return jsonify(agent.abort_all())
 
 
 @app.post("/api/agent/approve")
@@ -468,7 +500,8 @@ def speak():
     if data.get("stop"):
         speech.stop()
         return jsonify({"ok": True})
-    if not speech.say(str(data.get("text") or "")):
+    then = voice.manager.follow_up if data.get("listen_after") is True else None
+    if not speech.say(str(data.get("text") or ""), then=then):
         return jsonify({"ok": False, "message": "No speech engine. Run the installer again, or sudo apt install espeak-ng."}), 400
     return jsonify({"ok": True, "engine": speech.status()["engine"]})
 
@@ -596,7 +629,15 @@ def ai_routes():
     ai = load_settings()["ai"]
     return jsonify({"routing": ai.get("routing", "task"), "mode": ai.get("backend"),
                     "tasks": router.TASKS, "models": agent.model_list(),
-                    "current": router.current(), "routes": router.recent()})
+                    "current": router.current(), "routes": router.recent(), "speed": speed.snapshot()})
+
+
+@app.route("/api/ai/speed", methods=["GET", "POST"])
+def ai_speed():
+    """Measured response times; POST times every keyed cloud provider now."""
+    if request.method == "POST":
+        return jsonify({"ok": True, "probe": speed.probe(), "speed": speed.snapshot()})
+    return jsonify({"speed": speed.snapshot()})
 
 
 @app.route("/api/memory")
@@ -716,6 +757,141 @@ def github_signin():
         return jsonify({"ok": False, "message": str(exc)}), 400
 
 
+def _gh_call(fn):
+    try:
+        return jsonify({"ok": True, "message": fn()})
+    except github.NotSignedIn as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 401
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.route("/api/github/widget")
+def github_widget():
+    if not (load_settings().get("github") or {}).get("widget", True):
+        return jsonify({"signed_in": None, "hidden": True})
+    return jsonify(github.widget())
+
+
+@app.route("/api/github/history")
+def github_history():
+    try:
+        return jsonify({"commits": github.history(request.args.get("repo") or None)})
+    except (ValueError, RuntimeError) as exc:
+        return jsonify({"commits": [], "message": str(exc)}), 400
+
+
+@app.route("/api/github/settings", methods=["GET", "POST"])
+def github_settings():
+    if request.method == "GET":
+        try:
+            return jsonify(github.settings())
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            return jsonify({"signed_in": False, "message": str(exc)})
+    data = body()
+    if "protocol" in data:
+        return _gh_call(lambda: github.set_protocol(data.get("protocol")))
+    return _gh_call(lambda: github.set_git_identity(data.get("name"), data.get("email")))
+
+
+@app.post("/api/github/run")
+def github_run():
+    data = body()
+    return _gh_call(lambda: github.run_action(data.get("repo"), data.get("id"), data.get("action")))
+
+
+@app.post("/api/github/notifications/read")
+def github_mark_read():
+    return _gh_call(github.mark_notifications_read)
+
+
+@app.post("/api/github/signout")
+def github_signout():
+    return _gh_call(github.sign_out)
+
+
+# -- Connectivity: Wi-Fi, Bluetooth, sound, screen ---------------------------
+
+def _connect_call(fn):
+    try:
+        return jsonify({"ok": True, "message": fn()})
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.route("/api/connect")
+def connect_overview():
+    return jsonify(connectivity.overview())
+
+
+@app.post("/api/connect/wifi")
+def connect_wifi():
+    data = body()
+    action = data.get("action")
+    if action in ("on", "off"):
+        return _connect_call(lambda: syssettings.radio("wifi", action == "on"))
+    if action == "rescan":
+        try:
+            return jsonify({"ok": True, "wifi": connectivity.wifi(rescan=True)})
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+    if action == "join":
+        return _connect_call(lambda: connectivity.wifi_join(data.get("ssid"), data.get("password") or None))
+    if action == "forget":
+        return _connect_call(lambda: connectivity.wifi_forget(data.get("ssid")))
+    abort(400)
+
+
+@app.post("/api/connect/bluetooth")
+def connect_bluetooth():
+    data = body()
+    action = data.get("action")
+    if action in ("on", "off"):
+        return _connect_call(lambda: syssettings.radio("bluetooth", action == "on"))
+    if action == "scan":
+        try:
+            return jsonify({"ok": True, "nearby": connectivity.bt_scan()})
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+    return _connect_call(lambda: connectivity.bt_action(action, data.get("address")))
+
+
+@app.post("/api/connect/sound")
+def connect_sound():
+    data = body()
+    if data.get("fix"):
+        return _connect_call(lambda: handsfree.heal_audio() or "Sound is already working.")
+    if data.get("output") is not None:
+        return _connect_call(lambda: syssettings.set_audio_output(str(data["output"])))
+    level = data.get("volume")
+    if level is not None and (not isinstance(level, (int, float)) or isinstance(level, bool)):
+        abort(400)
+    mute = data.get("mute") if isinstance(data.get("mute"), bool) else None
+    return _connect_call(lambda: connectivity.set_volume(level, mute))
+
+
+@app.post("/api/connect/screen")
+def connect_screen():
+    data = body()
+    level = data.get("brightness")
+    if isinstance(level, (int, float)) and not isinstance(level, bool) and 0 <= level <= 100:
+        return _connect_call(lambda: handsfree.brightness(level=int(level)))
+    abort(400)
+
+
+# -- AI usage: each provider's daily allowance --------------------------------
+
+@app.route("/api/ai/usage")
+def ai_usage():
+    ai = load_settings()["ai"]
+    status = providers.status() + [
+        {"id": "claude", "name": "Claude", "has_key": agent.cloud_credentials_present(),
+         "in_chain": "claude" in ai.get("chain", [])},
+        {"id": "local", "name": "Local model (Ollama)", "has_key": "local" in ai.get("chain", []), "in_chain": True},
+    ]
+    return jsonify(usage.summary(status))
+
+
 # -- GPIO ----------------------------------------------------------------
 
 @app.route("/api/gpio")
@@ -735,10 +911,39 @@ def gpio_set(pin):
     return jsonify({"ok": True})
 
 
+_headless_session = [None]
+
+
+def _answer_heard(text):
+    """What the microphone heard, when no launcher page is open to show it: answer and speak here."""
+    try:
+        if agent.is_stop_command(text):
+            agent.abort_all()
+            speech.say("Stopped.")
+            return
+        session = agent.get_session(_headless_session[0])
+        _headless_session[0] = session.id
+        result = session.send(text[:4000], voice=True)
+        # Spoken to with no screen open: the voice is the only answer, so always speak.
+        speech.say(agent.spoken_text(result), then=voice.manager.follow_up if result.get("expect_reply") else None)
+    except Exception as exc:  # never take the voice loop down
+        print(f"Voice command failed: {exc}")
+
+
+def _abort_signal(_signum, _frame):
+    # Sent by scripts/pideck-abort.sh (the Super+Escape key). Work off the signal handler.
+    threading.Thread(target=agent.abort_all, daemon=True, name="abort").start()
+
+
 def main():
     load_env_file()
     reminders.start()
     monitor.start()
+    speed.start_probing()
+    signal.signal(signal.SIGUSR1, _abort_signal)
+    voice.manager.headless = _answer_heard
+    # The screen's speakers are sometimes missed at boot (sound goes nowhere): fix that once.
+    threading.Timer(25, handsfree.heal_audio).start()
     if load_settings()["voice"]["enabled"]:
         try:
             voice.manager.start(wake=True)

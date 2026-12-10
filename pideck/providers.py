@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import tools
+from . import tools, usage
 from .config import CONFIG_DIR, load_settings
 
 ENV_FILE = CONFIG_DIR / "env"
@@ -71,7 +71,10 @@ PROVIDERS = {
         "base": "https://integrate.api.nvidia.com/v1",
         "key": "NVIDIA_API_KEY",
         "signup": "https://build.nvidia.com/settings/api-keys",
-        "model": "meta/llama-3.3-70b-instruct",
+        # NVIDIA retires models often (Llama 3.3 70B is gone), so pick from the live list:
+        # Nemotron Super (about 1 s, calls tools), then Mistral Large, then Nemotron Ultra.
+        "prefer": [r"^nvidia/nemotron-[\d.]+-super", r"^mistralai/mistral-large", r"^nvidia/nemotron-[\d.]+-ultra",
+                   r"llama-3\.3-70b-instruct$"],
         "tools": "core",
         "note": "Free developer access, about 40 requests a minute; for personal and test use.",
     },
@@ -180,8 +183,14 @@ def _request(provider, path, body=None, timeout=60):
     req = urllib.request.Request(_base(provider) + path, data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.load(resp)
+            data = json.load(resp)
+            if path == "/chat/completions":
+                tokens = (data.get("usage") or {}).get("total_tokens", 0) if isinstance(data, dict) else 0
+                usage.record(provider, tokens, resp.headers)
+            return data
     except urllib.error.HTTPError as exc:
+        if path == "/chat/completions":
+            usage.record(provider, headers=exc.headers, limited=exc.code == 429)
         detail = ""
         try:
             detail = json.load(exc).get("error", {})
@@ -268,6 +277,7 @@ class CompatBackend:
         self.name = provider
         self.model = model_for(provider)
         self.tools = tool_specs(PROVIDERS[provider]["tools"])
+        self.brief = False            # a spoken question: keep the answer short
         self.messages = [{"role": "system", "content": system}]
         for role, text in transcript:
             self.messages.append({"role": role, "content": text})
@@ -278,7 +288,7 @@ class CompatBackend:
     def step(self):
         data = _request(self.provider, "/chat/completions", {
             "model": self.model, "messages": self.messages, "tools": self.tools,
-            "tool_choice": "auto", "max_tokens": 1500, "temperature": 0.4,
+            "tool_choice": "auto", "max_tokens": 800 if self.brief else 1500, "temperature": 0.4,
         })
         try:
             choice = data["choices"][0]

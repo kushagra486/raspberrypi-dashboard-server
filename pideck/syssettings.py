@@ -157,9 +157,14 @@ def wifi_networks():
         parts = re.split(r"(?<!\\):", line)
         if len(parts) >= 4 and parts[1]:
             ssid = parts[1].replace("\\:", ":")
-            if ssid not in {s["ssid"] for s in seen}:
-                seen.append({"ssid": ssid[:64], "active": parts[0] == "yes", "signal": int(parts[2] or 0),
-                             "secure": bool(parts[3]), "saved": ssid in known})
+            same = next((s for s in seen if s["ssid"] == ssid[:64]), None)
+            if same:
+                # One network, several access points: it's connected if any of them is.
+                same["active"] = same["active"] or parts[0] == "yes"
+                same["signal"] = max(same["signal"], int(parts[2] or 0))
+                continue
+            seen.append({"ssid": ssid[:64], "active": parts[0] == "yes", "signal": int(parts[2] or 0),
+                         "secure": bool(parts[3]), "saved": ssid in known})
     _, radio, _ = _run([exe, "radio", "wifi"])
     return {"wifi_on": radio.strip() == "enabled", "saved": known, "in_range": seen[:15]}
 

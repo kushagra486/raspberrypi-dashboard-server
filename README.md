@@ -73,6 +73,11 @@ icon brings the stock taskbar back for the session.
   - the assistant in the centre: an animated core that spins up while it thinks, turns amber when it needs your authorization, and red on errors
   - app modules on the right (Watch, Play, Stream, AI, Smart, System)
   - a dock of favourites along the bottom
+  - a **menu** down the left edge with an icon for each area: Home, Apps, AI Router, Phone, Storage, GitHub, Cheat sheet, Customize and Power. Alt+1 to Alt+9 jump straight to each one; on small screens the menu moves to the bottom.
+- **Cheat sheet**: every feature and voice phrase, in sections and searchable. Open it from the menu, with **?** or **F1**, or by saying "cheat sheet" or "what can you do". Tapping a phrase puts it in the command line.
+- **Icons and motion**: line icons throughout, drawn as SVG and tinted with the HUD colour. Panels slide in, tiles rise in sequence, and a voice wave dances round the core while JARVIS listens or speaks.
+  - Customize → Look → **Motion** chooses Full, Lite (lighter on the Pi) or Off.
+  - Animations pause and the stats stop polling while another app covers JARVIS. Nothing that moves uses blur or animated filters, so it stays smooth on the Pi.
 - **Assistant**: type at the command line (or press `/`, or **Y** on a gamepad).
   - It checks the Pi's health, reads logs, restarts services, updates and cleans up the system, opens apps and switches GPIO devices.
   - It uses free cloud models when the Pi is online (see Free cloud AI below), Claude if you have it, and a local Ollama model as the last resort.
@@ -119,6 +124,28 @@ For everything: `scripts/pideck-install.sh --apps --models --voice`.
   only the text it hears goes to the assistant.
 - Customize → Voice sets the wake engine (openWakeWord, or a Vosk phrase of
   your own), speech engine (Vosk or Whisper), sensitivity and microphone.
+
+#### Hands-free commands
+
+These work instantly and offline, with no AI model. A spoken question is
+always answered aloud. If no launcher page is open, the Pi still answers
+through its speaker.
+
+| Say | Does |
+| --- | --- |
+| "shut down", "restart the Pi", "log out" | Asks "…? Say yes or no.", then listens again without the wake word. Nothing happens without a spoken yes within 30 seconds. |
+| "yes" / "no" | Also answers JARVIS's approval cards. |
+| "bluetooth on/off", "connect my DiscoBar", "disconnect X1", "bluetooth devices" | Bluetooth power, and paired speakers or headphones. |
+| "wifi on", "am I online", "what's my IP", "connect to wifi Home" | Wi-Fi. Turning Wi-Fi off or switching networks asks first. |
+| "switch sound to HDMI", "fix the sound", "what's the volume", "max volume" | Sound output. "Fix the sound" also repairs the HDMI speaker being missed at boot; this runs once by itself at start-up. |
+| "screen off/on", "brightness 60", "dimmer", "what resolution" | Screen. Any later voice command turns the screen back on. |
+| "new tab", "close tab", "go back", "scroll down", "zoom in", "full screen" | Keys for the window in front (the browser). |
+| "close Firefox" | Asks first. |
+| "play lo-fi beats", "skip ahead 30 seconds", "rewind 10 seconds" | Music and video. Plus the usual pause, next, volume up and mute commands. |
+| "what time is it", "what's the date", "how hot is the Pi", "system status" | Quick answers. |
+
+"Hey Friday", "Hey JARVIS" and "NØVA" in front of a command are all fine.
+From the phone, shutdown, restart and log-out are refused: say them at the Pi.
 
 ### Local AI models
 
@@ -277,6 +304,26 @@ the Pi and calls the Claude Messages API directly, because its tools act on
 the Pi and need your on-screen approval. In-launcher installs, updates and
 service restarts use `sudo -n`, which works for the default Pi user (it has
 passwordless sudo); for other users those actions report an error.
+
+### Connectivity, AI usage, GitHub and web search
+
+- **Connectivity** (menu, or the Wi-Fi / Bluetooth / speaker icons at the top right): one panel with
+  Wi-Fi (on/off, networks in range, join with the password typed in the panel, forget), Bluetooth
+  (on/off, find devices in pairing mode, pair, connect, disconnect, forget), sound (output, volume,
+  mute, Fix sound), screen brightness where the screen allows it, airplane mode and the network
+  details. Wi-Fi passwords go straight to NetworkManager; PiDeck doesn't store or log them, and the
+  assistant never sees them. Turning Wi-Fi off asks first when there's no network cable.
+- **AI usage today** (home screen): a bar per AI provider showing today's requests against its daily
+  allowance, what's left and when it resets. Groq reports its exact limit with every answer ("live");
+  OpenRouter says whether the key is on the free tier (50 a day) or has credit (1,000 a day); the others
+  use their published free-tier figures. Set your own daily limit per provider in Customize → AI.
+  Only counts are kept (`~/.config/pideck/usage.json`, one week), never questions or answers.
+- **GitHub**: a home-screen card with the latest Actions runs (passed, failed, running) and commits,
+  and a GitHub panel with Overview (notifications, pull requests, repos), Actions (re-run, re-run failed
+  jobs, cancel), History (commits per repo, activity) and Settings (account, git name and email,
+  https or ssh, which repos to watch, the home card, sign out). It uses the GitHub CLI's own sign-in.
+- **Web search bar** (top centre, Ctrl+K): words search with the engine picked beside it (Google,
+  DuckDuckGo, Bing, Brave, YouTube, Wikipedia…); an address opens the site; bookmarks are suggested.
 
 ## JARVIS OS
 

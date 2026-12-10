@@ -172,7 +172,7 @@ def test_quick_open_finds_installed_apps(isolated, monkeypatch):
 
 
 def test_instant_reply_skips_the_model(monkeypatch):
-    monkeypatch.setattr(quick, "handle", lambda text: "Paused." if text == "pause" else None)
+    monkeypatch.setattr(quick, "handle", lambda text, origin="pi": "Paused." if text == "pause" else None)
     picked = []
     monkeypatch.setattr(agent.Session, "_make", lambda self, name: picked.append(1))
     session = agent.Session()

@@ -54,6 +54,8 @@ for f in rc.xml menu.xml; do
   if [ -f "$CONF/labwc/$f" ]; then cp "$CONF/labwc/$f" "$OSCONF/$f"
   elif [ -f "/etc/xdg/labwc/$f" ]; then cp "/etc/xdg/labwc/$f" "$OSCONF/$f"; fi
 done
+# The abort key: Super+Escape or Ctrl+Alt+Escape stops whatever JARVIS is doing.
+python3 "$REPO/scripts/pideck-keys.py" "$OSCONF/rc.xml" "$REPO/scripts/pideck-abort.sh"
 cat >"$OSCONF/autostart" <<AUTO
 # JARVIS OS session: display layout, the system services (keyring, polkit,
 # power key, low-voltage warnings), then the JARVIS shell. No taskbar or

@@ -11,7 +11,9 @@ with the user's decisions.
 
 import json
 import os
+import re
 import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -19,10 +21,26 @@ from pathlib import Path
 
 import anthropic
 
-from . import memory, providers, quick, router, tools
+from . import events, handsfree, memory, providers, quick, router, speech, speed, tools, usage
 from .config import load_settings
 
 MAX_STEPS = 15
+# Added to a spoken question (it isn't kept in the chat history), so the answer is quick to say.
+SPOKEN_HINT = ("\n\n(Spoken request: answer in one or two short sentences that sound natural read aloud. "
+               "No lists, tables, headings or markdown.)")
+BRIEF_TOKENS = 300
+# "Friday, stop", "abort", "never mind"… said or typed while JARVIS is busy.
+STOP_RE = re.compile(r"^(?:(?:hey |ok |okay )?(?:friday|jarvis)[, ]+)?(?:please )?"
+                     r"(?:abort|cancel(?: that| it)?|never ?mind|stop(?: that| it| now| everything| talking)?|"
+                     r"shut up|be quiet|quiet)[.!]*(?: please)?$")
+
+
+class Aborted(Exception):
+    """The abort key (or "stop") ended the turn."""
+
+
+def is_stop_command(text):
+    return bool(STOP_RE.match(" ".join(text.lower().split())))
 SYSTEM_PROMPT = """You are {name}, the assistant built into the desktop of this Raspberry Pi.
 The user talks to you from the TV or monitor the Pi is plugged into, often with a remote or gamepad,
 so keep replies short: a few sentences, no long lists unless asked. Speak like a calm, capable
@@ -88,6 +106,10 @@ def model_list():
                 "ready": cloud_ready(), "resting": False, "best_for": []})
     out.append({"id": "local", "name": "Local (Ollama)", "model": ai.get("local_model"),
                 "ready": True, "resting": False, "best_for": ["Offline fallback"]})
+    measured = speed.snapshot()
+    for m in out:
+        s = measured.get(m["id"])
+        m["ms"] = round(s["ms"]) if s and s.get("n") else None    # average response time
     return out
 
 
@@ -106,6 +128,7 @@ class ClaudeBackend:
         self.effort = settings["effort"]
         self.system = system_prompt()
         self.messages = []
+        self.brief = False
 
     def add_user_text(self, text):
         self.messages.append({"role": "user", "content": text})
@@ -115,11 +138,11 @@ class ClaudeBackend:
         try:
             response = self.client.beta.messages.create(
                 model=self.model,
-                max_tokens=16000,
+                max_tokens=2000 if self.brief else 16000,
                 system=self.system,
                 tools=tools.TOOLS,
                 messages=self.messages,
-                output_config={"effort": self.effort},
+                output_config={"effort": "low" if self.brief else self.effort},
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
             )
@@ -128,6 +151,8 @@ class ClaudeBackend:
             if "authentication" in str(exc).lower():
                 raise NoCredentials(str(exc)) from exc
             raise
+        u = getattr(response, "usage", None)
+        usage.record("claude", (getattr(u, "input_tokens", 0) or 0) + (getattr(u, "output_tokens", 0) or 0))
         # Keep the whole content (thinking blocks included) so the next request replays it unchanged.
         self.messages.append({"role": "assistant", "content": response.content})
         text = "".join(b.text for b in response.content if b.type == "text")
@@ -166,6 +191,7 @@ class OllamaBackend:
             for t in tools.TOOLS if t["name"] in tools.LOCAL_TOOLS
         ]
         self._names = {}
+        self.brief = False
 
     def add_user_text(self, text):
         self.messages.append({"role": "user", "content": text})
@@ -173,11 +199,14 @@ class OllamaBackend:
     def step(self):
         body = json.dumps({
             "model": self.model, "messages": self.messages, "tools": self.tools, "stream": False,
+            **({"options": {"num_predict": BRIEF_TOKENS}} if self.brief else {}),
         }).encode()
         req = urllib.request.Request(self.url, data=body, headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=300) as resp:
-                message = json.load(resp)["message"]
+                reply = json.load(resp)
+                message = reply["message"]
+            usage.record("local", (reply.get("prompt_eval_count") or 0) + (reply.get("eval_count") or 0))
         except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
             raise ConnectionError(f"Local model unavailable at {self.url}: {exc}") from exc
         self.messages.append(message)
@@ -207,12 +236,15 @@ class Session:
         self.backend = None
         self.transcript = []      # (role, text) pairs, used to hand a chat to another backend
         self.pending = []         # tool calls waiting for approval
+        self.origin = "pi"        # "phone" for questions asked through the NØVA app
         self.ready_results = []   # results already computed in the paused step
         self.order = []           # tool call ids of the paused step, in order
         self.events = []          # what happened during the current request, for the UI
         self.tried = set()        # backends that failed during the current turn
         self.task, self.why = "general", ""
         self.route_id = None
+        self.voice = False            # this turn was spoken: short answer, fastest model
+        self.cancel = threading.Event()
 
     # -- backend choice -------------------------------------------------
     def _candidates(self):
@@ -229,7 +261,7 @@ class Session:
         tail = next((i for i, c in enumerate(chain) if c not in providers.PROVIDERS), len(chain))
         chain[tail:tail] = missing
         if settings.get("routing", "task") == "task":
-            chain = router.order(chain, self.task)
+            chain = router.order(chain, self.task, speed.estimate)
         out = []
         for name in chain:
             if name in providers.PROVIDERS:
@@ -273,12 +305,19 @@ class Session:
         return False
 
     # -- turns ----------------------------------------------------------
-    def send(self, text):
+    def send(self, text, voice=False):
+        said = quick.clean(text)
+        if self.pending and (handsfree.is_yes(said) or handsfree.is_no(said)):
+            # Hands-free: a spoken "yes" or "no" answers the approval card.
+            ok = handsfree.is_yes(said)
+            return self.resolve({p["id"]: ok for p in list(self.pending)})
         with self.lock:
             if self.pending:
                 return self._result("Answer the pending approval first.")
             self.events = []
-            reply = quick.handle(text) if load_settings()["ai"].get("instant_commands", True) else None
+            self.cancel.clear()
+            self.voice = bool(voice)
+            reply = quick.handle(text, self.origin) if load_settings()["ai"].get("instant_commands", True) else None
             if reply:
                 self.transcript += [("user", text), ("assistant", reply)]
                 if self.backend is not None:
@@ -289,6 +328,9 @@ class Session:
             self.tried = set()
             self.transcript.append(("user", text))
             self.task, self.why = router.classify(text)
+            if self.voice and self.task not in ("system", "code"):
+                # Spoken: the fastest model answers. Pi requests keep the provider with the full tool set.
+                self.task, self.why = "voice", f"spoken question ({self.why})"
             ranked = self._candidates()
             current = self.backend.name if self.backend else None
             if current not in ranked or ranked.index(current) > 0:
@@ -296,8 +338,10 @@ class Session:
                 # or another model suits this question better: start from the top.
                 if not self._switch():
                     return self._result("No AI is available. Add a free key in Customize > AI, or install Ollama.")
+                if self.voice:
+                    self._hint_last_user()
             else:
-                self.backend.add_user_text(text)
+                self.backend.add_user_text(text + SPOKEN_HINT if self.voice else text)
             self.route_id = router.start(text, self.task, self.why, self.backend.name,
                                          getattr(self.backend, "model", ""))
             return self._run()
@@ -308,6 +352,7 @@ class Session:
             if not self.pending:
                 return self._result("Nothing is waiting for approval.")
             self.events = []
+            self.cancel.clear()
             results = {cid: (out, err) for cid, out, err in self.ready_results}
             for item in self.pending:
                 if decisions.get(item["id"]):
@@ -330,10 +375,70 @@ class Session:
         self.events.append({"type": "tool", "name": name, "text": out[:300]})
         return out, err
 
-    def _run(self):
-        for _ in range(MAX_STEPS):
+    def _hint_last_user(self):
+        """A new backend was built from the transcript: add the spoken hint to the newest question."""
+        for m in reversed(getattr(self.backend, "messages", [])):
+            if m.get("role") == "user" and isinstance(m.get("content"), str):
+                m["content"] += SPOKEN_HINT
+                return
+
+    def _step(self):
+        """One model call, timed for speed.py, that the abort key can cut short."""
+        backend = self.backend
+        backend.brief = self.voice
+        box = {}
+
+        def call():
             try:
-                text, calls, refused = self.backend.step()
+                box["value"] = backend.step()
+            except BaseException as exc:  # noqa: BLE001 - handed back to the waiting thread
+                box["error"] = exc
+
+        start = time.monotonic()
+        worker = threading.Thread(target=call, daemon=True, name="agent-step")
+        worker.start()
+        while worker.is_alive():
+            if self.cancel.wait(0.1):
+                # The request keeps going in the background; its answer is dropped with this backend.
+                self.backend = None
+                raise Aborted()
+        if "error" in box:
+            speed.failed(backend.name)
+            raise box["error"]
+        speed.record(backend.name, (time.monotonic() - start) * 1000)
+        return box["value"]
+
+    def abort(self):
+        """Stop this chat's turn: the model call, approvals waiting on screen. Returns True if busy."""
+        busy = self.lock.locked() or bool(self.pending)
+        self.cancel.set()
+        if self.lock.acquire(timeout=1.5):
+            try:
+                if self.pending:
+                    self.pending, self.ready_results, self.order = [], [], []
+                    self.backend = None       # it is waiting for tool results that won't come
+                    if self.route_id:
+                        router.finish(self.route_id, "stopped")
+            finally:
+                self.lock.release()
+        return busy
+
+    def _run(self):
+        try:
+            return self._loop()
+        except Aborted:
+            if self.route_id:
+                router.finish(self.route_id, "stopped")
+                self.route_id = None
+            self.transcript.append(("assistant", "(stopped)"))
+            return {**self._result("Stopped."), "aborted": True}
+
+    def _loop(self):
+        for _ in range(MAX_STEPS):
+            if self.cancel.is_set():
+                raise Aborted()
+            try:
+                text, calls, refused = self._step()
             except providers.ProviderError as exc:
                 if self._switch(self.backend.name, exc.reason):
                     continue
@@ -364,6 +469,8 @@ class Session:
                         "reason": args.get("reason", ""),
                     })
                 else:
+                    if self.cancel.is_set():
+                        raise Aborted()
                     ready.append((cid, *self._execute(name, args)))
             if pending:
                 self.pending, self.ready_results = pending, ready
@@ -387,13 +494,42 @@ class Session:
             "backend": self.backend.name if self.backend else None,
             "model": getattr(self.backend, "model", None) if self.backend else None,
             "task": self.task,
+            "voice": self.voice,
             "events": events,
             "pending": [{k: p[k] for k in ("id", "name", "summary", "reason")} for p in self.pending],
+            # JARVIS asked a yes/no question: listen again after it speaks, no wake word needed.
+            "expect_reply": bool(self.pending) or handsfree.expecting(),
         }
+
+
+def spoken_text(result):
+    """What to say aloud for a chat result, approval questions included."""
+    said = [e["text"] for e in result.get("events", []) if e.get("type") == "assistant" and e.get("text")]
+    pending = result.get("pending") or []
+    if pending:
+        what = "; ".join(p["summary"] for p in pending)[:200]
+        said.append(f"I need your OK to run: {what}. Say yes or no.")
+    elif not said:
+        said = [e["text"] for e in result.get("events", []) if e.get("type") == "notice" and e.get("text")][:1]
+    return " ".join(said)
 
 
 _sessions = {}
 _sessions_lock = threading.Lock()
+
+
+def abort_all():
+    """The abort key: stop every chat's turn, JARVIS's running commands and its voice."""
+    with _sessions_lock:
+        sessions = list(_sessions.values())
+    turns = sum(1 for s in sessions if s.abort())
+    handsfree.cancel()
+    handsfree.wake_screen()     # the abort key also brings back a screen JARVIS turned off
+    commands = tools.abort_commands()
+    speech.stop()
+    result = {"ok": True, "turns": turns, "commands": commands}
+    events.publish({"type": "aborted", **result})
+    return result
 
 
 def get_session(session_id=None):

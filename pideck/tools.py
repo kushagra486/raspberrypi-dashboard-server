@@ -1,9 +1,12 @@
 """Tools the agent can use on the Pi, and which of them need the user's approval."""
 
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
+import threading
 from pathlib import Path
 
 from . import (appindex, apps, briefing, control, desktop, github, housekeeper, memory, models, monitor, phone,
@@ -558,19 +561,58 @@ def describe(name, args):
     return f"{name} {json.dumps(args)}"
 
 
+_running = set()           # commands JARVIS started, so the abort key can stop them
+_running_lock = threading.Lock()
+
+
 def _run(command, timeout=60, shell=False):
     try:
-        proc = subprocess.run(
-            command, shell=shell, capture_output=True, text=True, timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        return f"Timed out after {timeout}s."
+        # Own process group, so abort_commands() stops the command and everything it started.
+        proc = subprocess.Popen(command, shell=shell, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, start_new_session=True)
     except OSError as exc:
         return f"Couldn't run: {exc}"
-    out = (proc.stdout + proc.stderr).strip()
+    with _running_lock:
+        _running.add(proc)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill(proc)
+        proc.communicate()
+        return f"Timed out after {timeout}s."
+    finally:
+        with _running_lock:
+            _running.discard(proc)
+    if getattr(proc, "aborted", False):
+        return "Stopped with the abort key."
+    out = (stdout + stderr).strip()
     if len(out) > OUTPUT_LIMIT:
         out = out[:OUTPUT_LIMIT] + "\n…(output cut)"
     return f"exit code {proc.returncode}\n{out}" if out else f"exit code {proc.returncode}"
+
+
+def _kill(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def abort_commands():
+    """Stop every command JARVIS is running. Returns how many were stopped."""
+    with _running_lock:
+        procs = [p for p in _running if p.poll() is None]
+    for p in procs:
+        p.aborted = True
+        _kill(p)
+    return len(procs)
 
 
 def _service(name):

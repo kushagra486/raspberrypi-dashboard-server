@@ -139,6 +139,7 @@ def ai_mode(mode=None, routing=None):
 def _session(device):
     sid = _phone_sessions.get(device)
     session = agent.get_session(sid)
+    session.origin = "phone"
     _phone_sessions[device] = session.id
     return session
 
@@ -166,7 +167,14 @@ def control(device, data):
         if not text:
             raise Denied("text is required")
         _announce(device, f"asked JARVIS: {text[:80]}")
-        out = _session(device).send(text)
+        if agent.is_stop_command(text):
+            out = {**agent.abort_all(), "events": [{"type": "assistant", "text": "Stopped."}], "pending": []}
+        else:
+            # The phone reads the answer aloud, so it's a spoken question unless the app says otherwise.
+            out = _session(device).send(text, voice=data.get("voice") is not False)
+    elif action == "abort":
+        out = agent.abort_all()
+        _announce(device, "stopped JARVIS")
     elif action == "approve":
         decisions = data.get("decisions")
         if not isinstance(decisions, dict):

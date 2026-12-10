@@ -28,3 +28,9 @@ def publish(event):
             q.put_nowait(event)
         except queue.Full:
             pass
+
+
+def listeners():
+    """How many screens (launcher pages) are listening right now."""
+    with _lock:
+        return len(_subscribers)

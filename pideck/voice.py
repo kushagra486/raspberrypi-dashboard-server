@@ -200,6 +200,7 @@ class VoiceManager:
         self.paused = threading.Event()
         self.wake_mode = False
         self.factory = self._build      # replaced in tests
+        self.headless = None            # handles what was heard when no launcher page is open
 
     def status(self):
         return {"state": self.state, "error": self.error, "wake": self.wake_mode}
@@ -252,6 +253,13 @@ class VoiceManager:
         self.stop_flag.set()
         self.wake_mode = False
 
+    def follow_up(self):
+        """Listen once more without the wake word (JARVIS just asked a question)."""
+        if self.thread and self.thread.is_alive() and self.wake_mode:
+            self.force_listen.set()
+            return True
+        return False
+
     def pause(self, paused):
         (self.paused.set if paused else self.paused.clear)()
 
@@ -285,6 +293,9 @@ class VoiceManager:
                         text = ""
                     if text:
                         self.publish({"type": "heard", "text": text})
+                        if self.headless and not events.listeners():
+                            # No launcher page open (kiosk closed): answer from here.
+                            threading.Thread(target=self.headless, args=(text,), daemon=True).start()
                 else:
                     self.publish({"type": "voice_error", "text": "I didn't hear anything."})
                 if detector is None:
