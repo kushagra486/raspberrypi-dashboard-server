@@ -669,11 +669,11 @@ button[data-icon] { display: inline-flex; align-items: center; justify-content: 
 .topcenter { gap: 6px; }
 .websearch {
   position: relative; display: flex; align-items: center; gap: 4px;
-  width: min(440px, 34vw); padding: 3px 4px 3px 12px;
+  width: min(400px, 30vw); padding: 3px 4px 3px 12px;
   border: 1px solid var(--accent-dim); border-radius: 999px; background: rgba(6, 18, 28, 0.78);
   transition: border-color 0.25s, box-shadow 0.25s var(--ease), width 0.3s var(--ease);
 }
-.websearch:focus-within { border-color: var(--accent); box-shadow: 0 0 22px var(--accent-dim); width: min(480px, 36vw); }
+.websearch:focus-within { border-color: var(--accent); box-shadow: 0 0 22px var(--accent-dim); width: min(440px, 33vw); }
 .websearch .ws-ico .ico { color: var(--accent); width: 16px; height: 16px; }
 .websearch input {
   flex: 1; min-width: 0; border: none; background: transparent; padding: 6px 4px; font: 0.86rem var(--mono);

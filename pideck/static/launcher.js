@@ -218,8 +218,7 @@ async function loadStats() {
     el("span", {}, icon("cpu"), el("b", {}, `${Math.round(s.cpu.percent)}%`)),
     el("span", {}, icon("layers"), el("b", {}, `${Math.round(s.memory.percent)}%`)),
     temp == null ? null : el("span", { class: temp >= 75 ? "hot" : "" }, icon("thermo"), el("b", {}, `${temp}°C`)),
-    el("span", {}, icon("wifi"), el("b", {}, ip)),
-  ].filter(Boolean));
+  ].filter(Boolean));   // the IP address is in Diagnostics and Connectivity; the top bar keeps room for the clock
 }
 
 // ---------- devices ----------
