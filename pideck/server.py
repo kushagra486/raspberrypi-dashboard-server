@@ -23,7 +23,7 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
-from . import (agent, appindex, apps, briefing, connectivity, control, desktop, events, github, handsfree, housekeeper,
+from . import (agent, appindex, apps, briefing, cloudflare, connectivity, control, desktop, events, github, handsfree, housekeeper,
                memory, models, monitor, phone, providers, reminders, router, speech, speed, storage, syssettings, tools,
                usage, voice)
 from .config import CONFIG_DIR, load_settings, save_settings
@@ -808,6 +808,40 @@ def github_mark_read():
 @app.post("/api/github/signout")
 def github_signout():
     return _gh_call(github.sign_out)
+
+
+# -- Cloudflare: account, Workers, Workers AI ---------------------------------
+# The sign-in stays with wrangler on the Pi; no token ever goes to the page.
+
+def _cf_call(fn, *args):
+    try:
+        return jsonify({"ok": True, "message": fn(*args)})
+    except cloudflare.NotSignedIn as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 401
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.route("/api/cloudflare")
+def cloudflare_overview():
+    if request.args.get("refresh"):
+        cloudflare.forget_cache()
+    return jsonify(cloudflare.overview())
+
+
+@app.post("/api/cloudflare/signin")
+def cloudflare_signin():
+    return _cf_call(cloudflare.sign_in)
+
+
+@app.post("/api/cloudflare/signout")
+def cloudflare_signout():
+    return _cf_call(cloudflare.sign_out)
+
+
+@app.post("/api/cloudflare/account")
+def cloudflare_account():
+    return _cf_call(cloudflare.choose_account, (request.get_json(silent=True) or {}).get("account"))
 
 
 # -- Connectivity: Wi-Fi, Bluetooth, sound, screen ---------------------------

@@ -46,6 +46,10 @@ DEFAULTS = {
     "search": {
         "engine": "google",         # the top bar's web search
     },
+    "cloudflare": {
+        "account_id": "",           # set by the Cloudflare panel; the sign-in itself stays with wrangler
+        "signed_in": False,         # last known state, so the AI router needn't start wrangler to check
+    },
     "alerts": {
         "enabled": True,            # watch heat, voltage, disk, memory, containers, services
         "speak": True,

@@ -375,3 +375,18 @@ stats, so keep it on a trusted LAN or put it behind a reverse proxy with auth.
 .venv/bin/pip install pytest
 .venv/bin/pytest
 ```
+
+### Cloudflare
+
+The **Cloudflare** menu item connects the Pi to your Cloudflare account with Cloudflare's own
+tool, wrangler (install it once with `scripts/install-wrangler.sh`; it goes in
+`~/.local/share/pideck/wrangler`, not your home folder).
+
+- **Sign in** opens Cloudflare's page in the Pi's browser; press Allow. There is no key to copy:
+  wrangler keeps the sign-in and refreshes it. PiDeck asks wrangler for the current token only
+  when it calls Cloudflare, keeps it in memory, and never sends it to the page or the assistant.
+- **Workers AI**: once signed in, JARVIS uses Cloudflare's free daily allowance as one of its
+  AIs (no `CLOUDFLARE_API_TOKEN` needed; a saved token still takes priority). It shows in AI usage.
+- **Workers**: your Workers, newest first, with a link to each and to the dashboard. The NØVA
+  app's Worker (`andorid-ai-standby`) is listed first with its health.
+- Pick another account if your login has several; **Sign out** runs `wrangler logout`.
