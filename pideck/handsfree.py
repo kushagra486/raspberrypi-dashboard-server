@@ -321,7 +321,7 @@ def system_status():
 def _wifi_status():
     first = desktop.wifi().splitlines()[0]
     ip = ip_address()
-    return first + (f" IP address {ip}." if ip and not first.startswith("Not") else "")
+    return first + (f". IP address {ip}." if ip and not first.startswith("Not") else "")
 
 
 # -- the commands ------------------------------------------------------------

@@ -30,6 +30,14 @@ def open_path(path):
     return f"Opened {p}"
 
 
+def speakable_volume(wpctl_out):
+    """'Volume: 0.80 [MUTED]' (wpctl) -> 'Volume 80%, muted.'"""
+    m = re.search(r"Volume:\s*([\d.]+)", wpctl_out or "")
+    if not m:
+        return (wpctl_out or "").strip()
+    return f"Volume {round(float(m.group(1)) * 100)}%" + (", muted." if "MUTED" in wpctl_out else ".")
+
+
 def volume(level=None, mute=None):
     if shutil.which("wpctl"):
         sink = "@DEFAULT_AUDIO_SINK@"
@@ -37,7 +45,7 @@ def volume(level=None, mute=None):
             subprocess.run(["wpctl", "set-volume", sink, f"{max(0, min(int(level), 100))}%"], check=True)
         if mute is not None:
             subprocess.run(["wpctl", "set-mute", sink, "1" if mute else "0"], check=True)
-        return subprocess.run(["wpctl", "get-volume", sink], capture_output=True, text=True).stdout.strip()
+        return speakable_volume(subprocess.run(["wpctl", "get-volume", sink], capture_output=True, text=True).stdout)
     if shutil.which("amixer"):
         if level is not None:
             subprocess.run(["amixer", "-q", "sset", "Master", f"{max(0, min(int(level), 100))}%"], check=True)

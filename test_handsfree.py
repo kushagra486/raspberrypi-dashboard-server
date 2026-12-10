@@ -250,3 +250,8 @@ def test_heard_with_no_screen_is_answered_headless(monkeypatch):
 def test_follow_up_only_while_standing_by():
     mgr = voice.VoiceManager(publish=lambda ev: None)
     assert mgr.follow_up() is False
+
+
+def test_volume_is_speakable():
+    assert desktop.speakable_volume("Volume: 0.80\n") == "Volume 80%."
+    assert desktop.speakable_volume("Volume: 0.35 [MUTED]") == "Volume 35%, muted."
