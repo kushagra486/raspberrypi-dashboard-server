@@ -263,6 +263,8 @@ BROWSERS = [
 SEARCH_ENGINES = {
     "google": "https://www.google.com/search?q={}",
     "duckduckgo": "https://duckduckgo.com/?q={}",
+    "bing": "https://www.bing.com/search?q={}",
+    "brave": "https://search.brave.com/search?q={}",
     "youtube": "https://www.youtube.com/results?search_query={}",
     "wikipedia": "https://en.wikipedia.org/w/index.php?search={}",
     "maps": "https://www.google.com/maps/search/{}",

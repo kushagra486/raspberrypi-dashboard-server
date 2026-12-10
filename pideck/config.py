@@ -37,6 +37,14 @@ DEFAULTS = {
         "chain": ["gemini", "groq", "nvidia", "openrouter", "mistral", "cloudflare", "claude", "local"],
         "routing": "task",          # task (pick the provider per question) | chain (always in chain order)
         "provider_models": {},      # e.g. {"groq": "llama-3.3-70b-versatile"}; empty = pick automatically
+        "daily_limits": {},         # your own requests-a-day budget per provider, e.g. {"mistral": 500}
+    },
+    "github": {
+        "repos": [],                # owner/name to show Actions and commit history for; empty = most recently pushed
+        "widget": True,             # the GitHub card on the home screen
+    },
+    "search": {
+        "engine": "google",         # the top bar's web search
     },
     "alerts": {
         "enabled": True,            # watch heat, voltage, disk, memory, containers, services

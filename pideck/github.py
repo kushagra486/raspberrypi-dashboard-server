@@ -1,10 +1,14 @@
-"""GitHub on the JARVIS screen: notifications, pull requests, recent activity and repos.
+"""GitHub on the JARVIS screen: notifications, pull requests, Actions runs, commit
+history, recent activity, repos and the sign-in settings.
 
 Uses the GitHub CLI's own login (`gh auth login`), so no token ever passes through
-PiDeck or the assistant. Read-only: nothing here changes anything on GitHub.
+PiDeck or the assistant. Almost everything is read-only. The few changes (re-run or
+cancel a workflow run, mark notifications read, sign out, the git name and email)
+are buttons on the Pi's own screen; JARVIS's tools can't reach them.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -24,6 +28,10 @@ def _gh():
     if not exe:
         raise RuntimeError("The GitHub CLI isn't installed (sudo apt install gh).")
     return exe
+
+
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}$")
 
 
 def _api(path, ttl=CACHE_SECONDS):
@@ -107,6 +115,161 @@ def repos(limit=10):
              "open_issues": r.get("open_issues_count", 0), "url": r["html_url"]} for r in items or []]
 
 
+def _repo(name):
+    if not isinstance(name, str) or not REPO_RE.match(name):
+        raise ValueError("Pick a repository like owner/name.")
+    return name
+
+
+def watched(limit=4):
+    """The repos to show Actions and history for: chosen in settings, else the most recently pushed."""
+    from .config import load_settings
+    chosen = [r for r in (load_settings().get("github") or {}).get("repos") or [] if REPO_RE.match(str(r))]
+    if chosen:
+        return chosen[:8]
+    return [r["name"] for r in repos(limit)]
+
+
+def _when(iso):
+    return iso or ""
+
+
+def actions(repo_names=None, per_repo=5):
+    runs = []
+    for name in repo_names or watched():
+        try:
+            data = _api(f"repos/{_repo(name)}/actions/runs?per_page={per_repo}", ttl=60)
+        except (RuntimeError, ValueError) as exc:
+            if isinstance(exc, NotSignedIn):
+                raise
+            continue
+        for r in (data or {}).get("workflow_runs", []):
+            runs.append({"repo": name, "id": r["id"], "name": (r.get("name") or r.get("display_title") or "")[:80],
+                         "title": (r.get("display_title") or "")[:120], "branch": (r.get("head_branch") or "")[:60],
+                         "event": r.get("event"), "status": r.get("status"), "conclusion": r.get("conclusion"),
+                         "number": r.get("run_number"), "when": _when(r.get("created_at")), "url": r.get("html_url")})
+    runs.sort(key=lambda r: r["when"], reverse=True)
+    return runs[:20]
+
+
+def history(repo=None, limit=15):
+    """Recent commits: one repo, or the newest across the watched repos."""
+    names = [_repo(repo)] if repo else watched()
+    out = []
+    for name in names:
+        try:
+            items = _api(f"repos/{name}/commits?per_page={min(limit, 30)}", ttl=120)
+        except (RuntimeError, ValueError) as exc:
+            if isinstance(exc, NotSignedIn):
+                raise
+            continue
+        for c in items or []:
+            commit = c.get("commit") or {}
+            author = (c.get("author") or {}).get("login") or (commit.get("author") or {}).get("name") or ""
+            out.append({"repo": name, "sha": (c.get("sha") or "")[:7], "author": author[:40],
+                        "message": (commit.get("message") or "").split("\n", 1)[0][:140],
+                        "when": _when((commit.get("author") or {}).get("date")), "url": c.get("html_url")})
+    out.sort(key=lambda c: c["when"], reverse=True)
+    return out[:limit]
+
+
+def _write(args):
+    proc = subprocess.run([_gh(), *args], capture_output=True, text=True, timeout=30)
+    with _lock:
+        _cache.clear()
+    if proc.returncode != 0:
+        raise RuntimeError((proc.stderr or proc.stdout).strip()[-200:] or "GitHub refused that.")
+    return proc.stdout
+
+
+def run_action(repo, run_id, action):
+    if action not in ("rerun", "rerun-failed", "cancel"):
+        raise ValueError("Use rerun, rerun-failed or cancel.")
+    if not isinstance(run_id, int) or run_id <= 0:
+        raise ValueError("Pick a run from the list.")
+    path = {"rerun": "rerun", "rerun-failed": "rerun-failed-jobs", "cancel": "cancel"}[action]
+    _write(["api", "-X", "POST", f"repos/{_repo(repo)}/actions/runs/{run_id}/{path}"])
+    return {"rerun": "Started the run again.", "rerun-failed": "Re-running the failed jobs.",
+            "cancel": "Cancelling the run."}[action]
+
+
+def mark_notifications_read():
+    _write(["api", "-X", "PUT", "notifications", "-f", "read=true"])
+    return "Marked all notifications as read."
+
+
+def parse_auth_status(text):
+    out = {"signed_in": "Logged in to" in text}
+    for key, pattern in (("login", r"account (\S+)"), ("protocol", r"Git operations protocol: (\S+)"),
+                         ("scopes", r"Token scopes: (.+)"), ("stored", r"\(([^)]+)\)")):
+        m = re.search(pattern, text)
+        if m:
+            out[key] = m.group(1).strip().replace("'", "")
+    if "stored" in out:
+        out["stored"] = "system keyring" if "keyring" in out["stored"] else "a private file (only you can read it)"
+    return out
+
+
+def git_identity():
+    def get(key):
+        proc = subprocess.run(["git", "config", "--global", key], capture_output=True, text=True, timeout=5)
+        return proc.stdout.strip()
+    return {"name": get("user.name"), "email": get("user.email")} if shutil.which("git") else {}
+
+
+def set_git_identity(name, email):
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or "\n" in name:
+        raise ValueError("Enter your name for commits.")
+    if not isinstance(email, str) or not EMAIL_RE.match(email.strip()):
+        raise ValueError("Enter the email for commits.")
+    for key, value in (("user.name", name.strip()), ("user.email", email.strip())):
+        subprocess.run(["git", "config", "--global", key, value], check=True, timeout=5)
+    return "Saved the name and email git puts on your commits."
+
+
+def settings():
+    proc = subprocess.run([_gh(), "auth", "status", "-h", "github.com"], capture_output=True, text=True, timeout=15)
+    out = parse_auth_status(proc.stdout + proc.stderr)
+    out["git"] = git_identity()
+    from .config import load_settings
+    out["prefs"] = load_settings().get("github") or {}
+    try:
+        out["available_repos"] = [r["name"] for r in repos(30)] if out["signed_in"] else []
+    except (RuntimeError, ValueError):
+        out["available_repos"] = []
+    return out
+
+
+def set_protocol(protocol):
+    if protocol not in ("https", "ssh"):
+        raise ValueError("Use https or ssh.")
+    _write(["config", "set", "git_protocol", protocol, "-h", "github.com"])
+    return f"Git will use {protocol} for GitHub."
+
+
+def sign_out():
+    _write(["auth", "logout", "-h", "github.com"])
+    return "Signed out of GitHub on this Pi."
+
+
+def widget():
+    """The home screen's GitHub card: the latest Actions runs and commits."""
+    try:
+        account()
+    except NotSignedIn as exc:
+        return {"signed_in": False, "message": str(exc)}
+    except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as exc:
+        return {"signed_in": None, "message": str(exc)}
+    out = {"signed_in": True}
+    for key, fn in (("actions", actions), ("history", history)):
+        try:
+            out[key] = fn()
+        except (RuntimeError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+            out[key] = None
+            out.setdefault("problems", []).append(f"{key}: {exc}")
+    return out
+
+
 def overview():
     try:
         me = account()
@@ -116,7 +279,7 @@ def overview():
         return {"signed_in": None, "message": str(exc)}
     out = {"signed_in": True, "account": me}
     for key, fn in (("notifications", notifications), ("pull_requests", pull_requests),
-                    ("activity", activity), ("repos", repos)):
+                    ("actions", actions), ("history", history), ("activity", activity), ("repos", repos)):
         try:
             out[key] = fn()
         except (RuntimeError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:

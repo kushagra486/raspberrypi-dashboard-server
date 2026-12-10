@@ -21,7 +21,7 @@ from pathlib import Path
 
 import anthropic
 
-from . import events, handsfree, memory, providers, quick, router, speech, speed, tools
+from . import events, handsfree, memory, providers, quick, router, speech, speed, tools, usage
 from .config import load_settings
 
 MAX_STEPS = 15
@@ -151,6 +151,8 @@ class ClaudeBackend:
             if "authentication" in str(exc).lower():
                 raise NoCredentials(str(exc)) from exc
             raise
+        u = getattr(response, "usage", None)
+        usage.record("claude", (getattr(u, "input_tokens", 0) or 0) + (getattr(u, "output_tokens", 0) or 0))
         # Keep the whole content (thinking blocks included) so the next request replays it unchanged.
         self.messages.append({"role": "assistant", "content": response.content})
         text = "".join(b.text for b in response.content if b.type == "text")
@@ -202,7 +204,9 @@ class OllamaBackend:
         req = urllib.request.Request(self.url, data=body, headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=300) as resp:
-                message = json.load(resp)["message"]
+                reply = json.load(resp)
+                message = reply["message"]
+            usage.record("local", (reply.get("prompt_eval_count") or 0) + (reply.get("eval_count") or 0))
         except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
             raise ConnectionError(f"Local model unavailable at {self.url}: {exc}") from exc
         self.messages.append(message)

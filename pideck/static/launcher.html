@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="pideck-token" content="{{ token }}">
   <title>PiDeck</title>
-  <link rel="stylesheet" href="/static/launcher.css?v=5">
+  <link rel="stylesheet" href="/static/launcher.css?v=6">
 </head>
 <body>
   <div id="wallpaper" aria-hidden="true"></div>
@@ -29,6 +29,15 @@
       <button id="phone-chip" class="chip voice-chip" data-icon="phone" title="Phone" hidden><span></span></button>
     </div>
     <div class="topcenter">
+      <!-- Web search: type words to search, or a web address to open it. "/" or Ctrl+K jumps here. -->
+      <form id="websearch" class="websearch" role="search" autocomplete="off">
+        <span class="ws-ico" data-icon="search" aria-hidden="true"></span>
+        <input id="ws-input" type="search" spellcheck="false" aria-label="Search the web"
+               placeholder="Search the web or type an address…" aria-autocomplete="list" aria-controls="ws-suggest">
+        <select id="ws-engine" aria-label="Search with"></select>
+        <button class="ws-go" data-icon="send" aria-label="Search"></button>
+        <ul id="ws-suggest" class="ws-suggest" role="listbox" hidden></ul>
+      </form>
       <div id="date" class="date"></div>
       <div class="ticker">
         <span id="weather-chip" class="tick" hidden></span>
@@ -42,6 +51,11 @@
       </div>
     </div>
     <div class="topright">
+      <div id="qs" class="qs" role="group" aria-label="Connectivity">
+        <button id="qs-wifi" data-icon="wifi" title="Wi-Fi" aria-label="Wi-Fi"></button>
+        <button id="qs-bt" data-icon="bluetooth" title="Bluetooth" aria-label="Bluetooth"></button>
+        <button id="qs-vol" data-icon="volume" title="Sound" aria-label="Sound"></button>
+      </div>
       <div id="readouts" class="readouts"></div>
       <div id="clock" class="clock">--:--</div>
     </div>
@@ -112,6 +126,18 @@
         <h2><span>Modules</span></h2>
         <nav id="modes" class="modes" aria-label="Modes"></nav>
         <div id="tiles" class="tiles"></div>
+      </div>
+      <div class="hud-panel" id="usage-panel">
+        <h2><span>AI usage today</span><button class="h-link" data-open="airouter" title="AI Router" data-icon="chevron" aria-label="Open the AI Router"></button></h2>
+        <div id="usage" class="usage"><p class="hint">Loading…</p></div>
+      </div>
+      <div class="hud-panel" id="gh-widget" hidden>
+        <h2><span>GitHub</span><button class="h-link" data-open="github" title="GitHub" data-icon="chevron" aria-label="Open GitHub"></button></h2>
+        <div class="seg" role="tablist" aria-label="GitHub widget">
+          <button role="tab" data-ghw="actions" aria-selected="true">Actions</button>
+          <button role="tab" data-ghw="history" aria-selected="false">History</button>
+        </div>
+        <div id="gh-widget-body" class="ghw"></div>
       </div>
     </section>
   </div>
@@ -263,6 +289,34 @@
     <ul id="router-models" class="router-models"></ul>
     <h3>Recent questions</h3>
     <ul id="router-routes" class="router-routes"></ul>
+  </aside>
+
+  <aside id="panel-connect" class="panel storage-panel" aria-label="Connectivity" hidden>
+    <header class="panel-head">
+      <h2>Connectivity</h2>
+      <button class="close" data-close data-icon="x" aria-label="Close"></button>
+    </header>
+    <div id="cx-toggles" class="cx-toggles"></div>
+    <section class="st-section">
+      <h3>Wi-Fi <button id="cx-rescan" class="mini" data-icon="refresh" title="Scan again" aria-label="Scan for networks"></button></h3>
+      <div id="cx-wifi"></div>
+    </section>
+    <section class="st-section">
+      <h3>Bluetooth <button id="cx-btscan" class="mini" data-icon="search" title="Find new devices" aria-label="Find new Bluetooth devices"></button></h3>
+      <div id="cx-bt"></div>
+    </section>
+    <section class="st-section">
+      <h3>Sound</h3>
+      <div id="cx-sound"></div>
+    </section>
+    <section class="st-section" id="cx-screen-sec">
+      <h3>Screen</h3>
+      <div id="cx-screen"></div>
+    </section>
+    <section class="st-section">
+      <h3>Network</h3>
+      <dl id="cx-net" class="sysinfo"></dl>
+    </section>
   </aside>
 
   <aside id="panel-github" class="panel storage-panel" aria-label="GitHub" hidden>
@@ -465,7 +519,8 @@
     <div id="cheat-body" class="cheat-body"></div>
   </aside>
 
-  <script src="/static/icons.js?v=5"></script>
-  <script src="/static/launcher.js?v=5"></script>
+  <script src="/static/icons.js?v=6"></script>
+  <script src="/static/launcher.js?v=6"></script>
+  <script src="/static/hub.js?v=6"></script>
 </body>
 </html>

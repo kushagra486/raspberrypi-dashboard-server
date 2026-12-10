@@ -23,8 +23,9 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
-from . import (agent, appindex, apps, briefing, control, desktop, events, github, handsfree, housekeeper, memory,
-               models, monitor, phone, providers, reminders, router, speech, speed, storage, syssettings, tools, voice)
+from . import (agent, appindex, apps, briefing, connectivity, control, desktop, events, github, handsfree, housekeeper,
+               memory, models, monitor, phone, providers, reminders, router, speech, speed, storage, syssettings, tools,
+               usage, voice)
 from .config import CONFIG_DIR, load_settings, save_settings
 
 HOST = "127.0.0.1"
@@ -200,7 +201,23 @@ def _clean_settings(data):
                                         and re.match(r"^@?[\w.:/-]{0,80}$", v) and v}
         if ai.get("routing") in ("task", "chain"):
             clean["routing"] = ai["routing"]
+        dl = ai.get("daily_limits")
+        if isinstance(dl, dict):
+            # 0 means "use the provider's published allowance".
+            clean["daily_limits"] = {k: v for k, v in dl.items() if k in usage.LIMITS
+                                     and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 1000000}
         out["ai"] = clean
+    gh = data.get("github")
+    if isinstance(gh, dict):
+        clean = {}
+        if isinstance(gh.get("widget"), bool):
+            clean["widget"] = gh["widget"]
+        if isinstance(gh.get("repos"), list) and all(isinstance(r, str) and github.REPO_RE.match(r) for r in gh["repos"]):
+            clean["repos"] = list(dict.fromkeys(gh["repos"]))[:8]
+        out["github"] = clean
+    se = data.get("search")
+    if isinstance(se, dict) and se.get("engine") in appindex.SEARCH_ENGINES:
+        out["search"] = {"engine": se["engine"]}
     for section, keys in (("alerts", ("enabled", "speak", "voltage")), ("housekeeping", ("enabled",)),
                           ("briefing", ("enabled",))):
         sec = data.get(section)
@@ -738,6 +755,141 @@ def github_signin():
         return jsonify({"ok": True, "message": github.sign_in()})
     except (RuntimeError, OSError) as exc:
         return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+def _gh_call(fn):
+    try:
+        return jsonify({"ok": True, "message": fn()})
+    except github.NotSignedIn as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 401
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.route("/api/github/widget")
+def github_widget():
+    if not (load_settings().get("github") or {}).get("widget", True):
+        return jsonify({"signed_in": None, "hidden": True})
+    return jsonify(github.widget())
+
+
+@app.route("/api/github/history")
+def github_history():
+    try:
+        return jsonify({"commits": github.history(request.args.get("repo") or None)})
+    except (ValueError, RuntimeError) as exc:
+        return jsonify({"commits": [], "message": str(exc)}), 400
+
+
+@app.route("/api/github/settings", methods=["GET", "POST"])
+def github_settings():
+    if request.method == "GET":
+        try:
+            return jsonify(github.settings())
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            return jsonify({"signed_in": False, "message": str(exc)})
+    data = body()
+    if "protocol" in data:
+        return _gh_call(lambda: github.set_protocol(data.get("protocol")))
+    return _gh_call(lambda: github.set_git_identity(data.get("name"), data.get("email")))
+
+
+@app.post("/api/github/run")
+def github_run():
+    data = body()
+    return _gh_call(lambda: github.run_action(data.get("repo"), data.get("id"), data.get("action")))
+
+
+@app.post("/api/github/notifications/read")
+def github_mark_read():
+    return _gh_call(github.mark_notifications_read)
+
+
+@app.post("/api/github/signout")
+def github_signout():
+    return _gh_call(github.sign_out)
+
+
+# -- Connectivity: Wi-Fi, Bluetooth, sound, screen ---------------------------
+
+def _connect_call(fn):
+    try:
+        return jsonify({"ok": True, "message": fn()})
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.route("/api/connect")
+def connect_overview():
+    return jsonify(connectivity.overview())
+
+
+@app.post("/api/connect/wifi")
+def connect_wifi():
+    data = body()
+    action = data.get("action")
+    if action in ("on", "off"):
+        return _connect_call(lambda: syssettings.radio("wifi", action == "on"))
+    if action == "rescan":
+        try:
+            return jsonify({"ok": True, "wifi": connectivity.wifi(rescan=True)})
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+    if action == "join":
+        return _connect_call(lambda: connectivity.wifi_join(data.get("ssid"), data.get("password") or None))
+    if action == "forget":
+        return _connect_call(lambda: connectivity.wifi_forget(data.get("ssid")))
+    abort(400)
+
+
+@app.post("/api/connect/bluetooth")
+def connect_bluetooth():
+    data = body()
+    action = data.get("action")
+    if action in ("on", "off"):
+        return _connect_call(lambda: syssettings.radio("bluetooth", action == "on"))
+    if action == "scan":
+        try:
+            return jsonify({"ok": True, "nearby": connectivity.bt_scan()})
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+    return _connect_call(lambda: connectivity.bt_action(action, data.get("address")))
+
+
+@app.post("/api/connect/sound")
+def connect_sound():
+    data = body()
+    if data.get("fix"):
+        return _connect_call(lambda: handsfree.heal_audio() or "Sound is already working.")
+    if data.get("output") is not None:
+        return _connect_call(lambda: syssettings.set_audio_output(str(data["output"])))
+    level = data.get("volume")
+    if level is not None and (not isinstance(level, (int, float)) or isinstance(level, bool)):
+        abort(400)
+    mute = data.get("mute") if isinstance(data.get("mute"), bool) else None
+    return _connect_call(lambda: connectivity.set_volume(level, mute))
+
+
+@app.post("/api/connect/screen")
+def connect_screen():
+    data = body()
+    level = data.get("brightness")
+    if isinstance(level, (int, float)) and not isinstance(level, bool) and 0 <= level <= 100:
+        return _connect_call(lambda: handsfree.brightness(level=int(level)))
+    abort(400)
+
+
+# -- AI usage: each provider's daily allowance --------------------------------
+
+@app.route("/api/ai/usage")
+def ai_usage():
+    ai = load_settings()["ai"]
+    status = providers.status() + [
+        {"id": "claude", "name": "Claude", "has_key": agent.cloud_credentials_present(),
+         "in_chain": "claude" in ai.get("chain", [])},
+        {"id": "local", "name": "Local model (Ollama)", "has_key": True, "in_chain": "local" in ai.get("chain", [])},
+    ]
+    return jsonify(usage.summary(status))
 
 
 # -- GPIO ----------------------------------------------------------------

@@ -367,6 +367,7 @@ function openPanel(name) {
   if (name === "phone") loadPhone();
   if (name === "allapps") loadAllApps();
   if (name === "github") loadGitHub();
+  if (name === "connect") loadConnect();
   if (name === "airouter") loadRouter();
   panel.querySelector("input, select, button:not(.close)")?.focus();
 }
@@ -693,7 +694,8 @@ document.addEventListener("keydown", (e) => {
   }
   if (!typing && e.key === "/") { e.preventDefault(); document.getElementById("command-input").focus(); }
   if (e.key === "F1" || (!typing && e.key === "?")) { e.preventDefault(); openPanel("cheatsheet"); }
-  if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); NAV[Number(e.key) - 1]?.go(); }
+  if (e.altKey && /^[0-9]$/.test(e.key)) { e.preventDefault(); NAV[(Number(e.key) || 10) - 1]?.go(); }
+  if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); document.getElementById("ws-input").focus(); }
 });
 
 // ---------- abort key ----------
@@ -987,44 +989,7 @@ function startTicker() {
   setInterval(refreshWeather, 30 * 60 * 1000);
 }
 
-// ---------- GitHub ----------
-
-function ghAgo(iso) {
-  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (!isFinite(m)) return "";
-  return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
-}
-
-function ghRow(left, title, url, right) {
-  return el("div", { class: "win-item" }, el("span", { class: "a" }, left), el("span", { class: "t", title }, title),
-    right ? el("span", { class: "hint" }, right) : null,
-    url ? el("button", { onclick: () => browse({ url, mode: "tab" }) }, "Open") : null);
-}
-
-async function loadGitHub() {
-  const box = document.getElementById("gh-body");
-  box.replaceChildren(el("p", { class: "hint" }, "Loading GitHub…"));
-  const d = await api("/api/github");
-  if (!d.signed_in) {
-    box.replaceChildren(
-      el("p", { class: "hint" }, d.message || "GitHub isn't signed in on this Pi."),
-      el("button", { onclick: async () => { const r = await api("/api/github/signin", { method: "POST" }); toast(r.message); } },
-        "Sign in to GitHub"));
-    return;
-  }
-  const sec = (title, rows, empty) => el("section", { class: "st-section" }, el("h3", {}, title),
-    el("div", { class: "win-list" }, ...(rows && rows.length ? rows : [el("p", { class: "hint" }, empty)])));
-  const pr = d.pull_requests || { mine: [], review_requested: [] };
-  box.replaceChildren(
-    el("p", { class: "hint" }, `Signed in as ${d.account.login}. `,
-      el("button", { onclick: () => browse({ url: "https://github.com/notifications" }) }, "Open GitHub")),
-    sec("Notifications", (d.notifications || []).map((n) => ghRow(n.repo.split("/")[1], n.title, n.url, `${n.type} · ${ghAgo(n.updated)}`)), "No notifications."),
-    sec("Waiting for your review", pr.review_requested.map((p) => ghRow(`#${p.number}`, `${p.title} (${p.repo})`, p.url, ghAgo(p.updated))), "Nothing to review."),
-    sec("Your open pull requests", pr.mine.map((p) => ghRow(`#${p.number}`, `${p.title} (${p.repo})`, p.url, (p.draft ? "draft · " : "") + ghAgo(p.updated))), "No open pull requests."),
-    sec("Recent activity", (d.activity || []).map((a) => ghRow(ghAgo(a.when), `${a.what} ${a.repo}${a.detail ? ": " + a.detail : ""}`, null)), "No recent activity."),
-    sec("Repositories", (d.repos || []).map((r) => ghRow(r.private ? "private" : "public", r.name, r.url, `pushed ${ghAgo(r.pushed)} ago`)), "No repositories."),
-  );
-}
+// GitHub, Connectivity, AI usage and web search live in hub.js.
 
 // ---------- local models ----------
 
@@ -1377,6 +1342,7 @@ document.getElementById("st-undo").addEventListener("click", async () => {
 
 const NAV = [
   { id: "home", icon: "home", label: "Home", go: () => { closePanels(); document.getElementById("command-input").focus(); } },
+  { id: "connect", icon: "wifi", label: "Connectivity", go: () => openPanel("connect") },
   { id: "allapps", icon: "grid", label: "Apps", go: () => openPanel("allapps") },
   { id: "airouter", icon: "route", label: "AI Router", go: () => openPanel("airouter") },
   { id: "phone", icon: "phone", label: "Phone", go: () => openPanel("phone") },
@@ -1394,7 +1360,7 @@ function buildRail() {
     el("span", { class: "rail-glow", "aria-hidden": "true" }),
     ...NAV.map((n, i) => el("button", {
       class: "rail-item" + (n.end ? " end" : ""), "data-nav": n.id, "aria-label": n.label,
-      title: `${n.label}  (Alt+${i + 1})`, onclick: n.go,
+      title: `${n.label}  (Alt+${(i + 1) % 10})`, onclick: n.go,
     }, icon(n.icon), el("span", { class: "rail-label" }, n.label))));
   markRail("home");
 }
@@ -1414,7 +1380,7 @@ function markRail(id) {
   if (glow) glow.style.opacity = current ? "1" : "0";
 }
 
-const PANEL_ICONS = { storage: "drive", allapps: "grid", power: "power", airouter: "route", github: "git",
+const PANEL_ICONS = { storage: "drive", allapps: "grid", power: "power", airouter: "route", github: "git", connect: "wifi",
   phone: "phone", customize: "sliders", cheatsheet: "book" };
 function decoratePanels() {
   for (const [id, name] of Object.entries(PANEL_ICONS)) {
@@ -1479,6 +1445,20 @@ const CHEATS = [
     ['"directions to the airport"', "Google Maps."],
     ['"new tab" · "close tab" · "reopen tab" · "next tab"', "Browser tabs, hands-free."],
     ['"go back" · "scroll down" · "zoom in" · "full screen"', "Keys for the window in front."],
+    ["Search bar (top)", "Words search the web with the engine picked beside it; an address opens the site. Bookmarks are suggested as you type."],
+  ] },
+  { id: "connect", icon: "wifi", title: "Connectivity", items: [
+    ["Connectivity (menu) · Wi-Fi icon, top right", "Wi-Fi, Bluetooth, sound and screen in one panel."],
+    ["Wi-Fi", "Turn it on or off, join a network (password typed in the panel, never in chat), forget one."],
+    ["Bluetooth", "Turn it on or off, find new devices, pair, connect, disconnect, forget."],
+    ["Sound", "Output, volume slider, mute, and Fix sound when it goes silent."],
+    ["Airplane mode", "Turns Wi-Fi and Bluetooth off together (the network cable keeps working)."],
+  ] },
+  { id: "github", icon: "git", title: "GitHub", items: [
+    ["GitHub card (home)", "The latest Actions runs and commits, with a tick or cross for each run."],
+    ["GitHub (menu) → Actions", "Every recent workflow run: open it, re-run it, re-run only the failed jobs, or cancel it."],
+    ["GitHub (menu) → History", "Recent commits, for all your watched repos or one."],
+    ["GitHub (menu) → Settings", "Account, git name and email, https or ssh, which repos to watch, the home card, sign out."],
   ] },
   { id: "day", icon: "clock", title: "Everyday", items: [
     ['"set a timer for 10 minutes"', "Timers show at the top of the screen."],
@@ -1492,7 +1472,8 @@ const CHEATS = [
   { id: "ai", icon: "sparkles", title: "AI", items: [
     ["Ask anything", "Spoken questions go to the fastest model and get a short spoken answer."],
     ["AI Router (menu)", "Which model answered, how fast each one is, and the order they're tried."],
-    ["Customize → AI", "Free API keys (Groq, OpenRouter, Mistral, NVIDIA…) and the local model."],
+    ["Customize → AI", "Free API keys (Groq, OpenRouter, Mistral, NVIDIA…), daily limits and the local model."],
+    ["AI usage today (home)", "Each provider's daily allowance: used, left, and when it resets."],
     ["Approval cards", "Commands, power, Wi-Fi changes and installs always ask first."],
   ] },
   { id: "keys", icon: "keyboard", title: "Keys & remote", items: [
@@ -1500,7 +1481,8 @@ const CHEATS = [
     ["Esc", "Stop JARVIS while it's busy, else close the open panel."],
     ["/", "Jump to the command line."],
     ["? · F1", "This cheat sheet."],
-    ["Alt+1 … Alt+9", "The menu on the left, top to bottom."],
+    ["Alt+1 … Alt+0", "The menu on the left, top to bottom."],
+    ["Ctrl+K", "The web search bar at the top."],
     ["Arrow keys · Enter", "Move around and pick, like a TV remote."],
     ["Gamepad D-pad · A · B", "The same, from a controller."],
   ] },
@@ -1660,6 +1642,7 @@ async function loadProviders() {
           && post("/api/ai/keys", { provider: p.id, key: null }, true) }, "Remove") : null,
         el("button", { type: "button", onclick: () => api("/api/browse", { method: "POST", body: { url: p.signup } })
           .then((o) => toast(o.message || "Opening the sign-up page…")) }, "Get free key"),
+        dailyLimitInput(p.id, p.name),
         result));
   };
   box.replaceChildren(...r.providers.map(row),

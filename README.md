@@ -305,6 +305,26 @@ the Pi and need your on-screen approval. In-launcher installs, updates and
 service restarts use `sudo -n`, which works for the default Pi user (it has
 passwordless sudo); for other users those actions report an error.
 
+### Connectivity, AI usage, GitHub and web search
+
+- **Connectivity** (menu, or the Wi-Fi / Bluetooth / speaker icons at the top right): one panel with
+  Wi-Fi (on/off, networks in range, join with the password typed in the panel, forget), Bluetooth
+  (on/off, find devices in pairing mode, pair, connect, disconnect, forget), sound (output, volume,
+  mute, Fix sound), screen brightness where the screen allows it, airplane mode and the network
+  details. Wi-Fi passwords go straight to NetworkManager; PiDeck doesn't store or log them, and the
+  assistant never sees them. Turning Wi-Fi off asks first when there's no network cable.
+- **AI usage today** (home screen): a bar per AI provider showing today's requests against its daily
+  allowance, what's left and when it resets. Groq reports its exact limit with every answer ("live");
+  OpenRouter says whether the key is on the free tier (50 a day) or has credit (1,000 a day); the others
+  use their published free-tier figures. Set your own daily limit per provider in Customize → AI.
+  Only counts are kept (`~/.config/pideck/usage.json`, one week), never questions or answers.
+- **GitHub**: a home-screen card with the latest Actions runs (passed, failed, running) and commits,
+  and a GitHub panel with Overview (notifications, pull requests, repos), Actions (re-run, re-run failed
+  jobs, cancel), History (commits per repo, activity) and Settings (account, git name and email,
+  https or ssh, which repos to watch, the home card, sign out). It uses the GitHub CLI's own sign-in.
+- **Web search bar** (top centre, Ctrl+K): words search with the engine picked beside it (Google,
+  DuckDuckGo, Bing, Brave, YouTube, Wikipedia…); an address opens the site; bookmarks are suggested.
+
 ## JARVIS OS
 
 JARVIS OS turns the Pi into a JARVIS machine. It boots past a JARVIS splash

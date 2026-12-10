@@ -33,9 +33,10 @@ def test_page_has_menu_cheat_sheet_and_icons(client):
 def test_every_icon_used_exists():
     icons = set(re.findall(r"^  ([a-z]+): '", (STATIC / "icons.js").read_text(), re.M))
     html = (STATIC / "launcher.html").read_text()
-    js = (STATIC / "launcher.js").read_text()
+    js = (STATIC / "launcher.js").read_text() + (STATIC / "hub.js").read_text()
     used = set(re.findall(r'data-icon="([a-z]+)"', html))
     used |= set(re.findall(r'\bicon\("([a-z]+)"', js))
+    used |= set(re.findall(r'toggleTile\("([a-z]+)"', js))
     used |= set(re.findall(r'icon: "([a-z]+)"', js))
     used |= set(re.findall(r'\["([a-z]+)", "[A-Z]', js))            # QUICK chips
     used |= set(re.findall(r'\["([a-z]+)"(?:, "#[0-9a-f]{6}")?\]', (STATIC / "icons.js").read_text()))
@@ -48,3 +49,13 @@ def test_motion_setting_is_validated(client):
     assert post({"motion": "lite"})["appearance"]["motion"] == "lite"
     assert post({"motion": "wild"})["appearance"]["motion"] == "lite"
     assert config.DEFAULTS["appearance"]["motion"] == "full"
+
+
+def test_scripts_do_not_redeclare_each_others_names():
+    """The page's scripts share one global scope: a repeated top-level name stops the later script."""
+    seen = {}
+    for name in ("icons.js", "launcher.js", "hub.js"):
+        text = (STATIC / name).read_text()
+        for found in re.findall(r"^(?:async )?(?:function|const|let|class) ([A-Za-z_$][\w$]*)", text, re.M):
+            assert found not in seen, f"{found} is declared in both {seen[found]} and {name}"
+            seen[found] = name

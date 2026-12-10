@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import tools
+from . import tools, usage
 from .config import CONFIG_DIR, load_settings
 
 ENV_FILE = CONFIG_DIR / "env"
@@ -183,8 +183,14 @@ def _request(provider, path, body=None, timeout=60):
     req = urllib.request.Request(_base(provider) + path, data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.load(resp)
+            data = json.load(resp)
+            if path == "/chat/completions":
+                tokens = (data.get("usage") or {}).get("total_tokens", 0) if isinstance(data, dict) else 0
+                usage.record(provider, tokens, resp.headers)
+            return data
     except urllib.error.HTTPError as exc:
+        if path == "/chat/completions":
+            usage.record(provider, headers=exc.headers, limited=exc.code == 429)
         detail = ""
         try:
             detail = json.load(exc).get("error", {})
