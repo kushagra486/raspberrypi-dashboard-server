@@ -887,7 +887,7 @@ def ai_usage():
     status = providers.status() + [
         {"id": "claude", "name": "Claude", "has_key": agent.cloud_credentials_present(),
          "in_chain": "claude" in ai.get("chain", [])},
-        {"id": "local", "name": "Local model (Ollama)", "has_key": True, "in_chain": "local" in ai.get("chain", [])},
+        {"id": "local", "name": "Local model (Ollama)", "has_key": "local" in ai.get("chain", []), "in_chain": True},
     ]
     return jsonify(usage.summary(status))
 

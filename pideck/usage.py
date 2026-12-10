@@ -170,7 +170,7 @@ def summary(providers_status=(), fetch_live=True):
         st = status.get(pid, {})
         today = data.get(_day(pid), {}).get(pid, {})
         used = today.get("requests", 0)
-        if not (st.get("has_key") or used or (pid in ("claude", "local") and st.get("in_chain"))):
+        if not (st.get("has_key") or used):
             continue
         limit, source = base["requests"], "published"
         if pid == "openrouter" and fetch_live:

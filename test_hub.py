@@ -221,3 +221,14 @@ def test_page_has_the_new_parts(client):
     assert html.index("/static/launcher.js") < html.index("/static/hub.js")
 
 
+
+
+def test_a_network_with_several_access_points_counts_as_connected(monkeypatch):
+    from pideck import syssettings
+    monkeypatch.setattr(syssettings.shutil, "which", lambda t: "/usr/bin/" + t)
+    outputs = {"connection": "Home:802-11-wireless\n", "list": "no:Home:40:WPA2\nyes:Home:80:WPA2\nno:Cafe:30:\n",
+               "radio": "enabled\n"}
+    monkeypatch.setattr(syssettings, "_run", lambda args, timeout=15: (0, next(v for k, v in outputs.items() if k in args), ""))
+    nets = syssettings.wifi_networks()["in_range"]
+    assert nets[0] == {"ssid": "Home", "active": True, "signal": 80, "secure": True, "saved": True}
+    assert len(nets) == 2
