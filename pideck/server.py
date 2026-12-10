@@ -144,6 +144,8 @@ def _clean_settings(data):
             clean["accent"] = look["accent"]
         if isinstance(look.get("wallpaper"), str) and len(look["wallpaper"]) < 500:
             clean["wallpaper"] = look["wallpaper"]
+        if look.get("motion") in ("full", "lite", "off"):
+            clean["motion"] = look["motion"]
         if look.get("tile_size") in ("small", "medium", "large"):
             clean["tile_size"] = look["tile_size"]
         for key in ("clock_24h", "show_stats", "voice", "boot_animation"):

@@ -20,6 +20,7 @@ DEFAULTS = {
         "assistant_name": "JARVIS",
         "voice": False,             # speak the assistant's replies
         "boot_animation": True,
+        "motion": "full",           # full | lite (lighter on the Pi) | off
     },
     "modes": ["home", "apps", "work", "watch", "play", "stream", "ai", "smart", "system"],
     "hidden_apps": [],

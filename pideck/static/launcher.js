@@ -8,10 +8,11 @@ const MODE_LABELS = {
 const SWATCHES = ["#35d0ff", "#ffc94a", "#ff4b4b", "#5dffb0", "#a07cff", "#e8f4ff"];
 const PRESETS = ["grid", "hex", "stars", "plain"];
 const QUICK = [
-  ["Status report", "Give me a quick status report on the Pi."],
-  ["Check for updates", "Check whether there are system updates, without installing anything yet."],
-  ["What's using the CPU?", "What is using the most CPU and memory right now?"],
-  ["Free up space", "How much disk space is free, and what could I clean up?"],
+  ["chart", "Status report", "system status"],
+  ["download", "Check for updates", "Check whether there are system updates, without installing anything yet."],
+  ["cpu", "What's using the CPU?", "What is using the most CPU and memory right now?"],
+  ["drive", "Free up space", "How much disk space is free, and what could I clean up?"],
+  ["book", "Cheat sheet", null],
 ];
 const state = { settings: null, apps: [], mode: "home", session: null, stats: null, booted: false };
 
@@ -71,6 +72,7 @@ function applyAppearance() {
   const a = state.settings.appearance;
   const root = document.documentElement;
   root.dataset.tiles = a.tile_size;
+  root.dataset.motion = a.motion || "full";
   root.style.setProperty("--accent", a.accent);
   const wp = document.getElementById("wallpaper");
   if (/^https:\/\//.test(a.wallpaper)) {
@@ -175,29 +177,36 @@ function speak(text, { spoken = false, listen = false } = {}) {
 
 // ---------- stats ----------
 
+const GAUGE_R = 46, GAUGE_C = 2 * Math.PI * GAUGE_R;
 function gauge(label, pct, text, hot) {
-  const r = 46, c = 2 * Math.PI * r;
-  const ring = svg("svg", { viewBox: "0 0 110 110" });
-  ring.append(svg("circle", { cx: 55, cy: 55, r, class: "track" }));
-  ring.append(svg("circle", {
-    cx: 55, cy: 55, r, class: "val",
-    "stroke-dasharray": c, "stroke-dashoffset": c * (1 - Math.min(Math.max(pct, 0), 100) / 100),
-  }));
-  return el("div", { class: "gauge" + (hot ? " hot" : "") }, ring, el("div", { class: "num" }, text), el("div", { class: "lbl" }, label));
+  const box = document.getElementById("gauges");
+  let g = box.querySelector(`[data-gauge="${label}"]`);
+  if (!g) {
+    const ring = svg("svg", { viewBox: "0 0 110 110" });
+    ring.append(svg("circle", { cx: 55, cy: 55, r: GAUGE_R, class: "track" }));
+    ring.append(svg("circle", { cx: 55, cy: 55, r: GAUGE_R, class: "val", "stroke-dasharray": GAUGE_C, "stroke-dashoffset": GAUGE_C }));
+    g = el("div", { class: "gauge", "data-gauge": label }, ring, el("div", { class: "num" }), el("div", { class: "lbl" }, label));
+    box.append(g);
+  }
+  g.classList.toggle("hot", !!hot);
+  g.querySelector(".num").textContent = text;
+  // Set after the first paint so a new gauge sweeps up from zero.
+  requestAnimationFrame(() => g.querySelector(".val").setAttribute("stroke-dashoffset",
+    GAUGE_C * (1 - Math.min(Math.max(pct, 0), 100) / 100)));
+  return g;
 }
 
 async function loadStats() {
+  if (document.documentElement.classList.contains("asleep") && state.stats) return;   // nobody is looking
   try { state.stats = await api("/api/stats"); } catch { return; }
   const s = state.stats;
   if (!s.cpu) return;
   const temp = s.cpu.temperature_c;
   const ip = s.network.find((n) => n.ipv4)?.ipv4 || "offline";
-  document.getElementById("gauges").replaceChildren(
-    gauge("CPU", s.cpu.percent, `${Math.round(s.cpu.percent)}%`, s.cpu.percent > 90),
-    gauge("Memory", s.memory.percent, `${Math.round(s.memory.percent)}%`, s.memory.percent > 90),
-    gauge("Storage", s.disk.percent, `${Math.round(s.disk.percent)}%`, s.disk.percent > 90),
-    gauge("Core temp", temp == null ? 0 : temp, temp == null ? "n/a" : `${Math.round(temp)}°`, temp >= 75),
-  );
+  gauge("CPU", s.cpu.percent, `${Math.round(s.cpu.percent)}%`, s.cpu.percent > 90);
+  gauge("Memory", s.memory.percent, `${Math.round(s.memory.percent)}%`, s.memory.percent > 90);
+  gauge("Storage", s.disk.percent, `${Math.round(s.disk.percent)}%`, s.disk.percent > 90);
+  gauge("Core temp", temp == null ? 0 : temp, temp == null ? "n/a" : `${Math.round(temp)}°`, temp >= 75);
   const rows = [
     ["Host", s.hostname], ["Address", ip], ["Uptime", fmtUptime(s.uptime_seconds)],
     ["Load", s.cpu.load_avg.filter((x) => x != null).join("  ") || "n/a"],
@@ -206,10 +215,10 @@ async function loadStats() {
   ];
   document.getElementById("sysinfo").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", { title: v }, v)]));
   document.getElementById("readouts").replaceChildren(...[
-    el("span", {}, "CPU ", el("b", {}, `${Math.round(s.cpu.percent)}%`)),
-    el("span", {}, "MEM ", el("b", {}, `${Math.round(s.memory.percent)}%`)),
-    temp == null ? null : el("span", { class: temp >= 75 ? "hot" : "" }, "TEMP ", el("b", {}, `${temp}°C`)),
-    el("span", {}, "NET ", el("b", {}, ip)),
+    el("span", {}, icon("cpu"), el("b", {}, `${Math.round(s.cpu.percent)}%`)),
+    el("span", {}, icon("layers"), el("b", {}, `${Math.round(s.memory.percent)}%`)),
+    temp == null ? null : el("span", { class: temp >= 75 ? "hot" : "" }, icon("thermo"), el("b", {}, `${temp}°C`)),
+    el("span", {}, icon("wifi"), el("b", {}, ip)),
   ].filter(Boolean));
 }
 
@@ -242,14 +251,21 @@ function visibleApps() {
 }
 
 function appIcon(app) {
-  const emoji = () => el("span", { class: "icon", "aria-hidden": "true" }, app.icon || "▫️");
-  if (!app.icon_url) return emoji();
+  const known = APP_ICONS[app.id];
+  const fallback = () => {
+    if (!known) return el("span", { class: "icon", "aria-hidden": "true" }, app.icon || "▫️");
+    const node = icon(known[0], "icon");
+    if (known[1]) node.style.setProperty("--tint", known[1]);
+    return node;
+  };
+  if (!app.icon_url) return fallback();
   return el("img", { class: "logo", src: app.icon_url, alt: "", loading: "lazy",
-    onerror: (e) => e.target.replaceWith(emoji()) });
+    onerror: (e) => e.target.replaceWith(fallback()) });
 }
 
-function tile(app) {
+function tile(app, i = 0) {
   return el("button", {
+    style: `--i:${Math.min(i, 24)}`,
     class: "tile" + (app.installed ? "" : " missing"),
     title: app.note || (app.installed ? app.name : `${app.name} (not installed)`),
     onclick: () => openApp(app),
@@ -282,11 +298,11 @@ async function renderTiles() {
       allApps.groups = ["All", ...(inst.groups || []).filter((g) => allApps.list.some((a) => a.group === g))];
       allApps.loaded = true;
     }
-    document.getElementById("tiles").replaceChildren(...allApps.list.map((a) => tile({
+    document.getElementById("tiles").replaceChildren(...allApps.list.map((a, i) => tile({
       name: a.name, note: a.comment || a.name, installed: true, icon: "▫️",
       icon_url: a.has_icon ? `/api/installed/${encodeURIComponent(a.id)}/icon` : null,
       desktopId: a.id,
-    })));
+    }, i)));
     return;
   }
   const apps = visibleApps();
@@ -297,16 +313,17 @@ async function renderTiles() {
     : [el("p", { class: "hint" }, "Nothing installed here yet. Pick a mode above to find apps to install.")]));
 }
 
+// The dock holds your favourite apps; the menu on the left holds the rest of JARVIS OS.
 function renderDock() {
   const apps = visibleApps();
   const favs = state.settings.favorites.map((id) => apps.find((a) => a.id === id)).filter(Boolean);
-  const item = (icon, label, onclick) => el("button", { onclick, "aria-label": label }, icon, el("span", { class: "tip" }, label));
-  const extras = ["allapps", "github", "storage", "phone", "customize", "desktop", "power"].map((id) => state.apps.find((a) => a.id === id)).filter(Boolean)
-    .filter((a) => !favs.includes(a));
+  const item = (node, label, onclick) => el("button", { onclick, "aria-label": label }, node, el("span", { class: "tip" }, label));
+  const allapps = state.apps.find((a) => a.id === "allapps");
   document.getElementById("dock").replaceChildren(
-    ...favs.map((a) => item(a.icon, a.name, () => openApp(a))),
-    favs.length && extras.length ? el("span", { class: "sep" }) : null,
-    ...extras.map((a) => item(a.icon, a.name, () => openApp(a))),
+    ...favs.map((a) => item(appIcon(a), a.name, () => openApp(a))),
+    favs.length ? el("span", { class: "sep" }) : null,
+    allapps && !favs.includes(allapps) ? item(icon("grid", "icon"), "All apps", () => openPanel("allapps")) : null,
+    item(icon("book", "icon"), "Cheat sheet", () => openPanel("cheatsheet")),
   );
 }
 
@@ -342,6 +359,9 @@ function openPanel(name) {
   const panel = document.getElementById(`panel-${name}`);
   if (!panel) return;
   panel.hidden = false;
+  document.getElementById("scrim").hidden = false;
+  markRail(name);
+  if (name === "cheatsheet") renderCheats();
   if (name === "customize") fillCustomize();
   if (name === "storage") loadStorage();
   if (name === "phone") loadPhone();
@@ -353,10 +373,12 @@ function openPanel(name) {
 
 function closePanels() {
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = true));
+  document.getElementById("scrim").hidden = true;
+  markRail("home");
 }
 
 document.addEventListener("click", (e) => {
-  if (e.target.closest("[data-close]")) closePanels();
+  if (e.target.closest("[data-close]") || e.target.id === "scrim") closePanels();
 });
 
 // ---------- assistant ----------
@@ -415,7 +437,17 @@ function renderApprovals(pending) {
   box.querySelector("button")?.focus();
 }
 
+const HELP_RE = /^(?:(?:hey |ok )?(?:jarvis|friday)[, ]+)?(?:(?:show|open)(?: me)? (?:the )?cheat ?sheet|cheat ?sheet|help|what can you do\??|show (?:me )?(?:the )?commands|list (?:the )?commands)[.!?]*$/i;
+
 async function sendChat(text, voice = false) {
+  if (HELP_RE.test(text.trim())) {
+    addMsg("user", text);
+    openPanel("cheatsheet");
+    const reply = "Here's everything I can do. Say any of these after Hey Friday.";
+    addMsg("assistant", reply);
+    speak(reply, { spoken: voice });
+    return;
+  }
   addMsg("user", text);
   setCore("thinking");
   const thinking = addMsg("thinking", "PROCESSING…");
@@ -442,8 +474,8 @@ document.getElementById("command").addEventListener("submit", (e) => {
   sendChat(text);
 });
 
-document.getElementById("quick").replaceChildren(...QUICK.map(([label, prompt]) =>
-  el("button", { onclick: () => sendChat(prompt) }, label)));
+document.getElementById("quick").replaceChildren(...QUICK.map(([ico, label, prompt]) =>
+  el("button", { onclick: () => (prompt ? sendChat(prompt) : openPanel("cheatsheet")) }, icon(ico), label)));
 
 // ---------- customize ----------
 
@@ -457,6 +489,7 @@ function fillCustomize() {
   f.boot_animation.checked = a.boot_animation;
   f.accent.value = a.accent;
   f.tile_size.value = a.tile_size;
+  f.motion.value = a.motion || "full";
   f.clock_24h.checked = a.clock_24h;
   f.show_stats.checked = a.show_stats;
   const preset = PRESETS.includes(a.wallpaper) ? a.wallpaper : /^https:/.test(a.wallpaper) ? "custom" : "grid";
@@ -555,7 +588,7 @@ document.getElementById("customize").addEventListener("submit", async (e) => {
       appearance: {
         assistant_name: f.assistant_name.value.trim() || "JARVIS",
         user_name: f.user_name.value.trim(), voice: f.voice.checked, boot_animation: f.boot_animation.checked,
-        accent: f.accent.value, wallpaper, tile_size: f.tile_size.value,
+        accent: f.accent.value, wallpaper, tile_size: f.tile_size.value, motion: f.motion.value,
         clock_24h: f.clock_24h.checked, show_stats: f.show_stats.checked,
       },
       modes: modes.length ? modes : ["home"],
@@ -659,6 +692,8 @@ document.addEventListener("keydown", (e) => {
     moveFocus(ARROWS[e.key]);
   }
   if (!typing && e.key === "/") { e.preventDefault(); document.getElementById("command-input").focus(); }
+  if (e.key === "F1" || (!typing && e.key === "?")) { e.preventDefault(); openPanel("cheatsheet"); }
+  if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); NAV[Number(e.key) - 1]?.go(); }
 });
 
 // ---------- abort key ----------
@@ -732,7 +767,7 @@ function chime(up = true) {
 function showVoice(state) {
   voice.state = state;
   const chip = document.getElementById("voice-chip");
-  chip.textContent = { off: "VOICE OFF", standby: "VOICE STANDBY", listening: "LISTENING", transcribing: "TRANSCRIBING" }[state] || state;
+  chip.querySelector("span").textContent = { off: "VOICE OFF", standby: "VOICE STANDBY", listening: "LISTENING", transcribing: "TRANSCRIBING" }[state] || state;
   chip.className = `chip voice-chip ${state}`;
   document.getElementById("mic").classList.toggle("live", state === "listening");
   if (state === "listening") { setCore("listening"); chime(true); }
@@ -1165,7 +1200,7 @@ async function refreshPhoneChip(info) {
   const chip = document.getElementById("phone-chip");
   const p = all.find((d) => d.battery != null) || all[0];
   chip.hidden = !p;
-  if (p) chip.textContent = `📱 ${p.battery != null ? p.battery + "%" : ""}${p.charging ? "⚡" : ""}`;
+  if (p) chip.querySelector("span").textContent = `${p.battery != null ? p.battery + "%" : "PHONE"}${p.charging ? " ⚡" : ""}`;
 }
 document.getElementById("phone-chip").addEventListener("click", () => openPanel("phone"));
 
@@ -1338,6 +1373,205 @@ document.getElementById("st-undo").addEventListener("click", async () => {
   toast(r.httpOk ? `Put back ${r.restored} files.` : r.message);
 });
 
+// ---------- navigation menu ----------
+
+const NAV = [
+  { id: "home", icon: "home", label: "Home", go: () => { closePanels(); document.getElementById("command-input").focus(); } },
+  { id: "allapps", icon: "grid", label: "Apps", go: () => openPanel("allapps") },
+  { id: "airouter", icon: "route", label: "AI Router", go: () => openPanel("airouter") },
+  { id: "phone", icon: "phone", label: "Phone", go: () => openPanel("phone") },
+  { id: "storage", icon: "drive", label: "Storage", go: () => openPanel("storage") },
+  { id: "github", icon: "git", label: "GitHub", go: () => openPanel("github") },
+  { id: "cheatsheet", icon: "book", label: "Cheat sheet", go: () => openPanel("cheatsheet") },
+  { id: "customize", icon: "sliders", label: "Customize", go: () => openPanel("customize") },
+  { id: "power", icon: "power", label: "Power", go: () => openPanel("power"), end: true },
+];
+
+function buildRail() {
+  const rail = document.getElementById("rail");
+  rail.replaceChildren(
+    el("div", { class: "rail-mark", "aria-hidden": "true" }, icon("hex")),
+    el("span", { class: "rail-glow", "aria-hidden": "true" }),
+    ...NAV.map((n, i) => el("button", {
+      class: "rail-item" + (n.end ? " end" : ""), "data-nav": n.id, "aria-label": n.label,
+      title: `${n.label}  (Alt+${i + 1})`, onclick: n.go,
+    }, icon(n.icon), el("span", { class: "rail-label" }, n.label))));
+  markRail("home");
+}
+
+function markRail(id) {
+  const rail = document.getElementById("rail");
+  if (!rail) return;
+  let current = null;
+  rail.querySelectorAll(".rail-item").forEach((b) => {
+    const on = b.dataset.nav === id;
+    b.toggleAttribute("aria-current", on);
+    if (on) current = b;
+  });
+  // The glowing marker glides to the open item (transform only: cheap to animate).
+  const glow = rail.querySelector(".rail-glow");
+  if (glow && current) glow.style.transform = `translateY(${current.offsetTop}px)`;
+  if (glow) glow.style.opacity = current ? "1" : "0";
+}
+
+const PANEL_ICONS = { storage: "drive", allapps: "grid", power: "power", airouter: "route", github: "git",
+  phone: "phone", customize: "sliders", cheatsheet: "book" };
+function decoratePanels() {
+  for (const [id, name] of Object.entries(PANEL_ICONS)) {
+    const h = document.querySelector(`#panel-${id} .panel-head h2`);
+    if (h && !h.querySelector("svg")) h.prepend(icon(name));
+  }
+}
+
+// ---------- cheat sheet ----------
+// [phrase, what it does]. Quoted phrases are things to say (or type); others are keys and places.
+
+const CHEATS = [
+  { id: "voice", icon: "mic", title: "Talk to JARVIS", items: [
+    ['"Hey Friday" …', "The Pi listens and answers through its own speaker."],
+    ['"Hey JARVIS" … (at the phone)', "NØVA sends it to the Pi's AI; the phone speaks the answer."],
+    ['"Hey NØVA" … (at the phone)', "The phone's own assistant answers."],
+    ["Mic button / core", "Listen once, no wake word needed."],
+    ['"stop" · "Friday, stop"', "Stops the answer, the commands JARVIS is running and its voice."],
+    ['"yes" · "no"', "Answers JARVIS's questions and approval cards, hands-free."],
+    ['"cheat sheet" · "what can you do"', "Opens this page."],
+  ] },
+  { id: "system", icon: "power", title: "System", items: [
+    ['"shut down" · "restart the Pi" · "log out"', "JARVIS asks first; say yes within 30 seconds."],
+    ['"system status"', "Temperature, CPU, memory, storage and uptime."],
+    ['"how hot is the Pi"', "The core temperature."],
+    ['"what time is it" · "what\'s the date"', "Quick answers, offline."],
+    ['"any alerts" · "is everything ok"', "Recent warnings from the Pi."],
+    ['"check for updates"', "The AI checks; installing asks for your OK."],
+  ] },
+  { id: "network", icon: "wifi", title: "Wi-Fi & Bluetooth", items: [
+    ['"am I online" · "what\'s my IP"', "The network the Pi is on, and its address."],
+    ['"wifi on" · "turn off the wifi"', "Turning Wi-Fi off asks first: the phone link drops too."],
+    ['"connect to wifi Home"', "Joins a network the Pi already knows (asks first)."],
+    ['"bluetooth on" · "bluetooth off"', "Bluetooth power."],
+    ['"connect my DiscoBar" · "disconnect X1"', "Paired speakers and headphones, by name."],
+    ['"bluetooth devices"', "What's paired and what's connected."],
+  ] },
+  { id: "sound", icon: "volume", title: "Sound & music", items: [
+    ['"volume up" · "volume down" · "volume 40"', "Speaker volume."],
+    ['"mute" · "unmute" · "max volume"', "Mute and quick levels."],
+    ['"what\'s the volume"', "The current level."],
+    ['"pause" · "play" · "next song" · "previous"', "Any player: browser, VLC, Kodi, Spotify."],
+    ['"what\'s playing"', "The current track."],
+    ['"play lo-fi beats"', "Finds it on YouTube."],
+    ['"skip ahead 30 seconds" · "rewind 10 seconds"', "Seek in what's playing."],
+    ['"switch sound to HDMI" · "fix the sound"', "Sound output, and repair when sound goes nowhere."],
+  ] },
+  { id: "screen", icon: "monitor", title: "Screen & windows", items: [
+    ['"screen off" · "screen on"', "Any later voice command wakes the screen too."],
+    ['"brightness 60" · "dimmer" · "brighter"', "Backlit screens and DDC monitors."],
+    ['"what resolution"', "The connected screens."],
+    ['"switch to Firefox" · "minimise Kodi"', "Bring a window forward or hide it."],
+    ['"make YouTube full screen"', "Full screen or maximise a window."],
+    ['"close Firefox"', "Asks first, so nothing unsaved is lost."],
+    ['"take a screenshot"', "Saved to Pictures."],
+  ] },
+  { id: "web", icon: "globe", title: "Web & apps", items: [
+    ['"open YouTube" · "open Files" · "launch Kodi"', "Any app on the Pi, or one from the catalog."],
+    ['"open github.com in Firefox"', "A website, in the browser you name."],
+    ['"search for Pi 5 cases"', "Google, in the default browser."],
+    ['"search YouTube for lo-fi" · "look up Tokyo on Wikipedia"', "YouTube, Wikipedia, Maps, Amazon, Reddit, GitHub."],
+    ['"directions to the airport"', "Google Maps."],
+    ['"new tab" · "close tab" · "reopen tab" · "next tab"', "Browser tabs, hands-free."],
+    ['"go back" · "scroll down" · "zoom in" · "full screen"', "Keys for the window in front."],
+  ] },
+  { id: "day", icon: "clock", title: "Everyday", items: [
+    ['"set a timer for 10 minutes"', "Timers show at the top of the screen."],
+    ['"remind me to stretch in 20 minutes"', "Spoken and shown when due."],
+    ['"my reminders" · "cancel my timers"', "See or clear them."],
+    ['"weather" · "weather in London"', "Now and tomorrow."],
+    ['"good morning" · "briefing"', "The day's briefing."],
+    ['"remember that my car is a Swift"', "JARVIS keeps it for later chats."],
+    ['"what do you remember" · "forget that …"', "Your saved facts."],
+  ] },
+  { id: "ai", icon: "sparkles", title: "AI", items: [
+    ["Ask anything", "Spoken questions go to the fastest model and get a short spoken answer."],
+    ["AI Router (menu)", "Which model answered, how fast each one is, and the order they're tried."],
+    ["Customize → AI", "Free API keys (Groq, OpenRouter, Mistral, NVIDIA…) and the local model."],
+    ["Approval cards", "Commands, power, Wi-Fi changes and installs always ask first."],
+  ] },
+  { id: "keys", icon: "keyboard", title: "Keys & remote", items: [
+    ["Super+Esc · Ctrl+Alt+Esc", "Abort key: stops JARVIS from anywhere in JARVIS OS."],
+    ["Esc", "Stop JARVIS while it's busy, else close the open panel."],
+    ["/", "Jump to the command line."],
+    ["? · F1", "This cheat sheet."],
+    ["Alt+1 … Alt+9", "The menu on the left, top to bottom."],
+    ["Arrow keys · Enter", "Move around and pick, like a TV remote."],
+    ["Gamepad D-pad · A · B", "The same, from a controller."],
+  ] },
+  { id: "phone", icon: "phone", title: "Phone (NØVA)", items: [
+    ["Phone (menu)", "Pairing, battery and notifications from the phone."],
+    ["Phone microphone", "The phone can be the Pi's microphone, for \"Hey Friday\" across the room."],
+    ["Allow phone control", "Off by default. On: the phone can ask JARVIS and run media controls."],
+    ["Shut down from the phone", "Refused for safety: say it at the Pi."],
+  ] },
+];
+
+const cheat = { section: "all" };
+
+function renderCheats() {
+  const filter = (document.getElementById("cheat-filter").value || "").trim().toLowerCase();
+  const tabs = [{ id: "all", icon: "layers", title: "All" }, ...CHEATS];
+  document.getElementById("cheat-tabs").replaceChildren(...tabs.map((t) => el("button", {
+    "aria-pressed": String(cheat.section === t.id),
+    onclick: () => { cheat.section = t.id; renderCheats(); },
+  }, icon(t.icon), t.title)));
+  const sections = CHEATS.filter((c) => cheat.section === "all" || cheat.section === c.id || filter)
+    .map((c) => ({ ...c, items: c.items.filter(([a, b]) => !filter || (a + " " + b + " " + c.title).toLowerCase().includes(filter)) }))
+    .filter((c) => c.items.length);
+  let n = 0;
+  document.getElementById("cheat-body").replaceChildren(...(sections.length ? sections.map((c) =>
+    el("section", { class: "cheat-card", style: `--i:${n++}` },
+      el("h3", {}, icon(c.icon), c.title),
+      ...c.items.map(([phrase, what]) => {
+        const say = phrase.startsWith('"') ? phrase.split(" · ")[0].replace(/"/g, "").replace(/ …$/, "") : null;
+        return el("div", { class: "cheat-row" },
+          say && !phrase.includes("Hey ")
+            ? el("button", { class: "say", title: "Put it in the command line",
+              onclick: () => { closePanels(); const i = document.getElementById("command-input"); i.value = say; i.focus(); } }, phrase)
+            : el("span", { class: "key" }, phrase),
+          el("span", { class: "what" }, what));
+      })))
+    : [el("p", { class: "hint" }, "Nothing matches. Try another word, or just ask JARVIS.")]));
+}
+document.getElementById("cheat-filter").addEventListener("input", renderCheats);
+
+// ---------- core motion: the voice wave ----------
+// 48 bars round the core that dance while JARVIS listens or speaks. Only transforms animate.
+
+function buildWave() {
+  const g = document.getElementById("wave");
+  for (let i = 0; i < 48; i++) {
+    // The rotation sits on a wrapper: CSS animates the bar's own transform.
+    const spoke = svg("g", { transform: `rotate(${(i * 360) / 48} 150 150)` });
+    const bar = svg("rect", { x: 148.75, y: 66, width: 2.5, height: 12, rx: 1.25, class: "bar" });
+    bar.style.setProperty("--d", `${((i * 7) % 11) * 70}ms`);
+    spoke.append(bar);
+    g.append(spoke);
+  }
+}
+
+// ---------- rest when nobody is looking ----------
+// When another app covers JARVIS (or the screen sleeps), animations pause and stats stop polling.
+
+function watchAttention() {
+  const root = document.documentElement;
+  const update = () => {
+    const was = root.classList.contains("asleep");
+    root.classList.toggle("asleep", document.hidden || !document.hasFocus());
+    if (was && !root.classList.contains("asleep")) loadStats();
+  };
+  addEventListener("blur", () => setTimeout(update, 1500));
+  addEventListener("focus", update);
+  document.addEventListener("visibilitychange", update);
+  document.addEventListener("pointerdown", () => root.classList.remove("asleep"));
+}
+
 // ---------- start ----------
 
 async function loadSettings() {
@@ -1353,7 +1587,12 @@ async function loadApps() {
 }
 
 (async function start() {
+  fillIcons();
+  decoratePanels();
+  buildRail();
   buildTicks();
+  buildWave();
+  watchAttention();
   await loadSettings();
   state.mode = state.settings.modes[0] || "home";
   renderModes();

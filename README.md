@@ -73,6 +73,11 @@ icon brings the stock taskbar back for the session.
   - the assistant in the centre: an animated core that spins up while it thinks, turns amber when it needs your authorization, and red on errors
   - app modules on the right (Watch, Play, Stream, AI, Smart, System)
   - a dock of favourites along the bottom
+  - a **menu** down the left edge with an icon for each area: Home, Apps, AI Router, Phone, Storage, GitHub, Cheat sheet, Customize and Power. Alt+1 to Alt+9 jump straight to each one; on small screens the menu moves to the bottom.
+- **Cheat sheet**: every feature and voice phrase, in sections and searchable. Open it from the menu, with **?** or **F1**, or by saying "cheat sheet" or "what can you do". Tapping a phrase puts it in the command line.
+- **Icons and motion**: line icons throughout, drawn as SVG and tinted with the HUD colour. Panels slide in, tiles rise in sequence, and a voice wave dances round the core while JARVIS listens or speaks.
+  - Customize → Look → **Motion** chooses Full, Lite (lighter on the Pi) or Off.
+  - Animations pause and the stats stop polling while another app covers JARVIS. Nothing that moves uses blur or animated filters, so it stays smooth on the Pi.
 - **Assistant**: type at the command line (or press `/`, or **Y** on a gamepad).
   - It checks the Pi's health, reads logs, restarts services, updates and cleans up the system, opens apps and switches GPIO devices.
   - It uses free cloud models when the Pi is online (see Free cloud AI below), Claude if you have it, and a local Ollama model as the last resort.

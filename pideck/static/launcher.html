@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="pideck-token" content="{{ token }}">
   <title>PiDeck</title>
-  <link rel="stylesheet" href="/static/launcher.css">
+  <link rel="stylesheet" href="/static/launcher.css?v=4">
 </head>
 <body>
   <div id="wallpaper" aria-hidden="true"></div>
@@ -22,11 +22,11 @@
 
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">◈</span>
+      <span class="brand-mark" data-icon="hex" aria-hidden="true"></span>
       <span id="assistant-name">JARVIS</span>
       <span id="link-status" class="chip">STANDBY</span>
-      <button id="voice-chip" class="chip voice-chip" title="Wake word on/off">VOICE OFF</button>
-      <button id="phone-chip" class="chip voice-chip" title="Phone" hidden></button>
+      <button id="voice-chip" class="chip voice-chip" data-icon="mic" title="Wake word on/off"><span>VOICE OFF</span></button>
+      <button id="phone-chip" class="chip voice-chip" data-icon="phone" title="Phone" hidden><span></span></button>
     </div>
     <div class="topcenter">
       <div id="date" class="date"></div>
@@ -35,9 +35,9 @@
         <span id="timer-chip" class="tick" hidden></span>
         <span id="media-chip" class="media" hidden>
           <span id="media-title" class="media-title"></span>
-          <button data-media="previous" aria-label="Previous">⏮</button>
-          <button data-media="play-pause" aria-label="Play or pause" id="media-toggle">⏯</button>
-          <button data-media="next" aria-label="Next">⏭</button>
+          <button data-media="previous" data-icon="prev" aria-label="Previous"></button>
+          <button data-media="play-pause" data-icon="playpause" aria-label="Play or pause" id="media-toggle"></button>
+          <button data-media="next" data-icon="next" aria-label="Next"></button>
         </span>
       </div>
     </div>
@@ -46,6 +46,10 @@
       <div id="clock" class="clock">--:--</div>
     </div>
   </header>
+
+  <!-- Navigation menu: one icon per area of JARVIS OS. Alt+1…9 jumps straight there. -->
+  <nav id="rail" class="rail" aria-label="Main menu"></nav>
+  <div id="scrim" class="scrim" hidden></div>
 
   <div class="desktop">
     <!-- Left: diagnostics and devices -->
@@ -72,7 +76,10 @@
               <stop offset="1" class="stop-accent" stop-opacity="0"/>
             </radialGradient>
           </defs>
+          <circle cx="150" cy="150" r="96" class="halo"/>
           <g class="r1"><circle cx="150" cy="150" r="138" class="ring-dash"/></g>
+          <g class="r4"><path d="M150 22 A128 128 0 0 1 278 150" class="ring-sweep"/></g>
+          <g class="wave" id="wave"></g>
           <g class="r2"><circle cx="150" cy="150" r="118" class="ring-seg"/></g>
           <g class="ticks" id="ticks"></g>
           <g class="r3"><circle cx="150" cy="150" r="88" class="ring-thin"/>
@@ -88,13 +95,13 @@
       <div id="approvals"></div>
 
       <form id="command" class="command">
-        <span class="prompt" aria-hidden="true">&gt;</span>
+        <span class="prompt" data-icon="sparkles" aria-hidden="true"></span>
         <input id="command-input" autocomplete="off" spellcheck="false"
                aria-label="Command" placeholder="Ask anything, or tell me what to do…">
-        <button type="button" id="mic" class="mic" aria-label="Speak a command" title="Push to talk">🎙</button>
+        <button type="button" id="mic" class="mic" data-icon="mic" aria-label="Speak a command" title="Push to talk"></button>
         <button type="button" id="abort" class="abort" hidden aria-label="Stop JARVIS"
-                title="Stop: ends the answer, JARVIS's running commands and its voice (Esc, or Super+Esc anywhere)">■</button>
-        <button aria-label="Send">⏎</button>
+                title="Stop: ends the answer, JARVIS's running commands and its voice (Esc, or Super+Esc anywhere)" data-icon="stop"></button>
+        <button aria-label="Send" class="send" data-icon="send"></button>
       </form>
       <div class="quick" id="quick"></div>
     </section>
@@ -118,7 +125,7 @@
   <aside id="panel-storage" class="panel storage-panel" aria-label="Storage" hidden>
     <header class="panel-head">
       <h2>Storage</h2>
-      <button class="close" data-close aria-label="Close">✕</button>
+      <button class="close" data-close data-icon="x" aria-label="Close"></button>
     </header>
 
     <section class="st-section">
@@ -186,7 +193,7 @@
   <aside id="panel-allapps" class="panel storage-panel" aria-label="All apps" hidden>
     <header class="panel-head">
       <h2>All apps &amp; web</h2>
-      <button class="close" data-close aria-label="Close">✕</button>
+      <button class="close" data-close data-icon="x" aria-label="Close"></button>
     </header>
 
     <section class="st-section">
@@ -229,21 +236,21 @@
   <aside id="panel-power" class="panel" aria-label="Power" hidden>
     <header class="panel-head">
       <h2>Power</h2>
-      <button class="close" data-close aria-label="Close">✕</button>
+      <button class="close" data-close data-icon="x" aria-label="Close"></button>
     </header>
     <div class="power-grid">
-      <button data-power="reboot">🔄<span>Restart</span></button>
-      <button data-power="poweroff">⏹️<span>Shut down</span></button>
-      <button data-power="suspend">🌙<span>Sleep</span></button>
-      <button data-power="logout">🚪<span>Log out</span></button>
-      <button data-power="desktop">🖥️<span>Classic desktop</span></button>
+      <button data-power="reboot" data-icon="refresh"><span>Restart</span></button>
+      <button data-power="poweroff" data-icon="power" class="danger"><span>Shut down</span></button>
+      <button data-power="suspend" data-icon="moon"><span>Sleep</span></button>
+      <button data-power="logout" data-icon="logout"><span>Log out</span></button>
+      <button data-power="desktop" data-icon="monitor"><span>Classic desktop</span></button>
     </div>
   </aside>
 
   <aside id="panel-airouter" class="panel storage-panel" aria-label="AI Router" hidden>
     <header class="panel-head">
       <h2>AI Router</h2>
-      <button class="close" data-close aria-label="Close">✕</button>
+      <button class="close" data-close data-icon="x" aria-label="Close"></button>
     </header>
     <p class="hint">Each question goes to the free model best at that kind of task. If it is busy or out of quota, the next one answers.</p>
     <div class="router-mode">
@@ -261,7 +268,7 @@
   <aside id="panel-github" class="panel storage-panel" aria-label="GitHub" hidden>
     <header class="panel-head">
       <h2>GitHub</h2>
-      <button class="close" data-close aria-label="Close">✕</button>
+      <button class="close" data-close data-icon="x" aria-label="Close"></button>
     </header>
     <div id="gh-body"></div>
   </aside>
@@ -269,7 +276,7 @@
   <aside id="panel-phone" class="panel storage-panel" aria-label="Phone" hidden>
     <header class="panel-head">
       <h2>Phone</h2>
-      <button class="close" data-close aria-label="Close">✕</button>
+      <button class="close" data-close data-icon="x" aria-label="Close"></button>
     </header>
 
     <section class="st-section">
@@ -311,7 +318,7 @@
   <aside id="panel-customize" class="panel" aria-label="Customize" hidden>
     <header class="panel-head">
       <h2>Customize</h2>
-      <button class="close" data-close aria-label="Close">✕</button>
+      <button class="close" data-close data-icon="x" aria-label="Close"></button>
     </header>
     <form id="customize">
       <fieldset>
@@ -338,6 +345,13 @@
         <label id="wallpaper-url-row" hidden>Image URL <input name="wallpaper_url" type="url" placeholder="https://…"></label>
         <label>Tile size
           <select name="tile_size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select>
+        </label>
+        <label>Motion
+          <select name="motion">
+            <option value="full">Full: every animation</option>
+            <option value="lite">Lite: lighter on the Pi</option>
+            <option value="off">Off: no animation</option>
+          </select>
         </label>
         <label class="check"><input type="checkbox" name="clock_24h"> 24-hour clock</label>
         <label class="check"><input type="checkbox" name="show_stats"> Readouts in the top bar</label>
@@ -440,6 +454,18 @@
     </form>
   </aside>
 
-  <script src="/static/launcher.js"></script>
+  <aside id="panel-cheatsheet" class="panel storage-panel" aria-label="Cheat sheet" hidden>
+    <header class="panel-head">
+      <h2>Cheat sheet</h2>
+      <button class="close" data-close data-icon="x" aria-label="Close"></button>
+    </header>
+    <p class="hint">Everything JARVIS OS can do. Say a phrase after <b>"Hey Friday"</b>, or tap it to put it in the command line.</p>
+    <div class="cheat-search" data-icon="search"><input id="cheat-filter" type="search" placeholder="Find a feature: wifi, timer, screen…" aria-label="Find a feature"></div>
+    <nav id="cheat-tabs" class="cheat-tabs" aria-label="Sections"></nav>
+    <div id="cheat-body" class="cheat-body"></div>
+  </aside>
+
+  <script src="/static/icons.js?v=4"></script>
+  <script src="/static/launcher.js?v=4"></script>
 </body>
 </html>
