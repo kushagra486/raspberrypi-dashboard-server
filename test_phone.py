@@ -246,8 +246,9 @@ def test_phone_status_and_control(monkeypatch):
     class FakeSession:
         id = "s1"
 
-        def send(self, text):
+        def send(self, text, voice=False):
             asked.append(text)
+            assert voice is True          # the phone speaks JARVIS's answers
             return {"events": [], "pending": [{"id": "c1", "name": "power", "summary": "Restart", "reason": ""}]}
 
         def resolve(self, decisions):
@@ -257,6 +258,9 @@ def test_phone_status_and_control(monkeypatch):
     assert code == 200 and reply["result"]["pending"][0]["name"] == "power" and asked == ["restart the pi"]
     code, reply = _send(port, "/phone/control", {"action": "approve", "decisions": {"c1": False}}, key=key)
     assert reply["result"]["events"][0]["text"] == "declined"
+    monkeypatch.setattr(agent, "abort_all", lambda: {"ok": True, "turns": 1, "commands": 0})
+    code, reply = _send(port, "/phone/control", {"action": "abort"}, key=key)
+    assert code == 200 and reply["result"]["turns"] == 1
 
 
 def test_ram_boost_unloads_local_model(monkeypatch):
